@@ -1,0 +1,96 @@
+# Team Pulse
+
+[简体中文](README.zh-CN.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+
+Team Pulse is an independent plugin for [Orca Desktop](https://github.com/stablyai/orca). See who owns a task, follow work across separate worktrees, and review the result from one dashboard.
+
+![Team Pulse organization chart with five departments and twenty example bots](docs/organization.png)
+
+All screenshots use a fictional roster, simulated tasks and sample messages. The dashboard itself uses your local roster.
+
+## Install
+
+Use Orca Desktop **1.4.323 or newer**, with its local CLI available as `orca` on Windows. Windows is the verified platform. The packaged plugin needs no npm install.
+
+1. Extract the plugin ZIP to a permanent directory. Open a terminal in the directory containing `orca-plugin.json`.
+2. Inspect the package and review its permissions before installing.
+
+```sh
+orca plugin inspect . --json
+orca plugin install . --json
+```
+
+3. If prompted, review the approval request and follow the command printed by your local CLI. Select **Team Pulse** in the sidebar, or choose **+ → Team Pulse** in the tab bar. Use **Open dashboard** in the sidebar to register the packaged workspace before the first handoff.
+
+The plugin ID stays `pulse`. New dashboards use `.teampulse`. Existing `.orcapulse` files still open. Dashboard files carry no chat data.
+
+## Try it
+
+- **Explore the chart.** Select a department or bot. Drag to pan, zoom with the wheel or pinch, and press Home to reset. Collapse the chart for a larger task list.
+- **Choose a conversation.** Open chat focuses the bot’s Home chat. A history entry opens its own chat. Message sends to Home. Assign task starts a separate handoff. Either send can start real agent work.
+- **Follow the work.** Items, dispatched subtasks and chats have separate records. A lead can have a quiet Home chat and active workers elsewhere. The dashboard keeps open items and recent activity, with separate item and subtask filters. Completed work normally remains visible for 24 hours.
+- **Review a goal.** Select the owner or **Command**, enter one objective per line and choose **Build plan**. Local rules suggest recipients without sending anything. Review up to 12 steps, edit assignments, set priority and a deadline, and choose dependencies. Dispatch starts the independent steps. Accepting a prerequisite automatically sends the next eligible task with report excerpts.
+
+### What counts as completed?
+
+A delivery receipt only confirms submission. A tagged item with a completion note can enter review. Check the evidence, request a revision in a fresh chat or accept the step. If a bot omits its tag, verify the result in its chat and record it manually. Check an uncertain delivery before resending. Progress measures accepted steps. The objective closes when all steps have been accepted.
+
+| Plan and review · 简体中文 | Event flow · 日本語 |
+| --- | --- |
+| ![Owner command center](docs/command.png) | ![Animated handoffs and collaboration](docs/flow.png) |
+| **Assign a task · English** | **Bot activity · Español** |
+| ![New task addressed to a sample bot](docs/assign.png) | ![Collaboration history](docs/preview.png) |
+
+[View the collapsed task list in French](docs/collapsed.png)
+
+## Team setup and languages
+
+On first use, local bots appear in **Ungrouped**. No naming convention is required. The planner recognizes names and specialties. Review every suggestion and assign unresolved steps manually. Agent choices come from observed local bindings. Verify model access before confirming a switch.
+
+**Optional team profile** · From the extracted package or source checkout, use Node.js 24. Keep the profile outside the plugin and any public repository. The [fictional example](examples/demo) is never linked automatically.
+
+```powershell
+node scripts/profile.mjs init "$env:APPDATA\MyTeam"
+# Edit the four JSON files before linking
+node scripts/profile.mjs validate "$env:APPDATA\MyTeam"
+node scripts/profile.mjs link "$env:APPDATA\MyTeam"
+node scripts/profile.mjs status
+```
+
+- `organization.json` maps stable role IDs to exact Bot names and teams. Teams support an optional `parent` ID and a name string or language map with an English fallback. Unknown names stay ungrouped. Board moves are local overrides.
+- `projects.json` matches literal keywords in ordered `project`, `service` and `specialty` rules. Use `coordinator` for unmatched work, `reporter` for final summaries and `redesign` for two sequential review roles. Prefix a task with a role ID and a colon to assign it directly.
+- `routing.json` lists model choices and allowed IDs by role, for example `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`. Replace placeholders with valid local values. Effort is optional. Missing or empty permissions disable switching.
+- `preferences.json` sets defaults for `ownerName`, `language`, `showCompleted` and `chartCollapsed`. Existing local choices take precedence.
+
+The worker reloads linked files on refresh. If a linked file is invalid or missing, the board warns you and disables switching. The link lives in `%APPDATA%\Team Pulse\source.json` on Windows. Use `node scripts/profile.mjs export <new-directory>` to save only the four files, `import <directory>` to link a managed copy or `unlink` to return to generic defaults. Unlinking removes profile restrictions. Exports can contain private team data. Chats, goals and individual overrides stay in Orca.
+
+Choose **System** or one of nine languages from the top bar. The sidebar and dashboard share the preference.
+
+English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Deutsch · Português (Brasil)
+
+The language setting changes interface labels and suggested step text. Bot names, messages, user content and model IDs keep their original text. Language support does not imply full natural-language routing for every language.
+
+## Access and privacy
+
+This is a **trusted Node worker** running with your OS account. It uses Orca’s local CLI, opens workspaces and chats, reads agent status and stores preferences, dispatched goals, reports and review decisions in plugin storage. A confirmed agent change updates the bot’s real default. Requests sent to bots may go to the configured model provider.
+
+For data missing from the plugin API, Pulse reads the default local SQLite profile in read-only mode. It correlates workspace, chat, item and dispatch IDs and reads up to 1,600 characters of matching completion notes. It does not query message bodies from SQLite. The chat CLI may return text, which is discarded before sending history metadata to the panel. Schema changes or a different host profile may produce partial results. Treat live screenshots and logs as private.
+
+## Build and test
+
+Use Node.js 24, npm and the Orca CLI in a source checkout.
+
+```sh
+npm ci
+npm run build
+npm test
+npx playwright install chromium
+npm run test:ui
+orca plugin check dist/pulse --json
+```
+
+The build writes the installable directory to `dist/pulse`. Edit `src/` and `worker/`, then rebuild both generated HTML entry points. The browser tests use a stub host and generate screenshots in `artifacts/`. They do not send real bot messages. To contribute translations, update the matching keys and placeholders in `src/locales/` and run both test suites.
+
+## License
+
+[MIT](LICENSE) © 2026 Team Pulse contributors. Bundled libraries retain their [own license notices](THIRD_PARTY_NOTICES.txt).

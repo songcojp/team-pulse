@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "role": "10",
+      "kind": "project",
+      "keywords": [
+        "Cloudleaf"
+      ]
+    },
+    {
+      "role": "12",
+      "kind": "project",
+      "keywords": [
+        "Lantern"
+      ]
+    },
+    {
+      "role": "03",
+      "kind": "service",
+      "keywords": [
+        "推广",
+        "promotion"
+      ]
+    },
+    {
+      "role": "02",
+      "kind": "service",
+      "keywords": [
+        "其他项目",
+        "other projects"
+      ]
+    },
+    {
+      "role": "21",
+      "kind": "specialty",
+      "keywords": [
+        "interface"
+      ]
+    }
+  ],
+  "coordinator": "02",
+  "reporter": "00",
+  "redesign": [
+    "20",
+    "21"
+  ]
+}

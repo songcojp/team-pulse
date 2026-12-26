@@ -1,0 +1,94 @@
+{
+  "manifestVersion": 2,
+  "id": "pulse",
+  "name": "Team Pulse",
+  "version": "0.7.0",
+  "description": "Owner command center, Bot organization, items and subtasks · 目标派工、汇报验收、组织架构与任务追踪",
+  "engines": {
+    "orca": ">=1.4.323"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "worker/index.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "pulse",
+        "title": "Team Pulse",
+        "icon": "activity",
+        "entry": "panel/index.html"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.changed"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "board",
+        "title": "Team Pulse",
+        "extensions": [
+          ".teampulse",
+          ".orcapulse"
+        ],
+        "entry": "panel/board.html"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "dashboard",
+        "title": "Team Pulse",
+        "extension": ".teampulse"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:write"
+    }
+  ],
+  "cover": {
+    "path": "docs/organization.png",
+    "alt": "Team Pulse 组织架构全景，按部门展示 Bot、模型与当前任务"
+  },
+  "screenshots": [
+    {
+      "path": "docs/command.png",
+      "alt": "Owner 指挥中心列出工作目标、各项负责人、交付汇报和验收操作",
+      "caption": "自动拆分目标，跟进交付并逐项验收"
+    },
+    {
+      "path": "docs/flow.png",
+      "alt": "组织图中三条彩色连线显示 Bot 之间的事件流向",
+      "caption": "跟踪派工、协作和消息流向"
+    },
+    {
+      "path": "docs/assign.png",
+      "alt": "选中 Bot 后，详情面板显示接收人和任务输入框",
+      "caption": "给选中的 Bot 派工或发消息"
+    },
+    {
+      "path": "docs/preview.png",
+      "alt": "Bot 详情面板按时间列出与其他成员的协作记录",
+      "caption": "查看 Bot 之间的协作记录"
+    },
+    {
+      "path": "docs/collapsed.png",
+      "alt": "收起组织图后，任务列表按两列显示会话和执行状态",
+      "caption": "收起组织架构，集中查看任务"
+    }
+  ]
+}

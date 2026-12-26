@@ -1,0 +1,98 @@
+# Team Pulse
+
+[English](README.md) · [MIT 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.txt)
+
+Team Pulse 是适用于 [Orca Desktop](https://github.com/stablyai/orca) 的独立插件。你可以在同一块看板上查看 Bot 分工、跟踪独立工作区里的子任务、分派目标和验收成果。
+
+![指挥中心中的任务分工和验收进度](docs/command.png)
+
+图中项目、Bot、任务与协作内容均为演示数据。运行时会读取本机的实际名录。
+
+## 安装
+
+需要 Orca Desktop 1.4.323 或更高版本和本地命令行工具。已在 Windows 验证。安装预构建包无需 npm。
+
+1. 将插件 ZIP 解压到固定目录，进入含有 `orca-plugin.json` 的文件夹。
+2. 检查安装包和权限，再执行安装。
+
+```sh
+orca plugin inspect . --json
+orca plugin install . --json
+```
+
+3. 如需授权，请核对权限，按本机 CLI 返回的指纹命令操作。从侧栏打开 **Team Pulse**，或在标签栏选择 **+ → Team Pulse**。首次派工前，建议先从侧栏打开主窗口看板，让宿主识别插件工作区。
+
+插件 ID 保持为 `pulse`。新看板使用 `.teampulse`，仍能打开旧的 `.orcapulse` 文件。看板文件不存放聊天数据。
+
+## 日常使用
+
+- **查看团队**　点击部门或 Bot 查看成员详情。拖动平移、滚轮或双指缩放、Home 恢复全景。收起组织架构后，任务列表获得更大的空间。
+- **打开对话**　成员详情直达主会话，历史记录跳到指定对话。发送消息沿用主会话，派工创建新会话。两种发送都可能启动真实的 Agent 工作。
+- **跟踪进度**　会话、事项和子任务分开记录。即使主会话空闲，独立工作区的子任务仍可显示为进行中。未结事项持续显示，已结束的事项和子任务保留近 24 小时。
+- **拆分目标**　点击顶层负责人或「指挥中心」，每行输入一个目标。自动拆分在本机匹配岗位，预览不会投递。每次最多 12 项，可调整负责人、优先级、截止日期和依赖关系。确认派发后，互不依赖的任务依次发送，可以并行执行。
+
+### 汇报和验收
+
+「已受理」仅代表 Orca 接收了请求。Bot 在任务会话创建带有派工编号的事项，用 `--item` 关联子任务，完成后通过 `orca bot item done <编号> --note` 提交证据。插件读取匹配的结项说明供负责人验收。若编号缺失，请在任务会话核实后补录。投递不明时，先检查对话以免重复派工。
+
+退回重做会保留原报告，另开会话发送修订要求。验收通过后，满足条件的后续任务自动发出，并附前序汇报摘要。全部步骤验收后归档。进度按已验收步骤的比例计算。
+
+| 组织架构 · English | 事件流 · 日本語 |
+| --- | --- |
+| ![组织架构全景](docs/organization.png) | ![派工、协作和消息的方向](docs/flow.png) |
+| **派工 · English** | **协作记录 · Español** |
+| ![派工表单](docs/assign.png) | ![Bot 协作记录](docs/preview.png) |
+
+[查看法语版折叠任务列表](docs/collapsed.png)
+
+## 团队配置与语言
+
+首次使用时，本机 Bot 会自动出现在「未分组」，无需编号。派工建议可匹配 Bot 名称和专长，未匹配的步骤需手动指定。可选模型来自本地已观察到的绑定，确认切换前请核实模型权限。
+
+**可选团队配置** · 在解压目录或源码目录使用 Node.js 24。请将配置保存在插件和公开仓库之外。[虚构团队示例](examples/demo)不会自动启用。
+
+```powershell
+node scripts/profile.mjs init "$env:APPDATA\MyTeam"
+# 编辑四个 JSON 文件后再关联
+node scripts/profile.mjs validate "$env:APPDATA\MyTeam"
+node scripts/profile.mjs link "$env:APPDATA\MyTeam"
+node scripts/profile.mjs status
+```
+
+- `organization.json` 将固定岗位 ID 映射到 Bot 完整名称和部门。部门可用 `parent` 指定上级，名称支持字符串或含英文回退的多语言对象。未匹配成员保留在未分组，手动调组只影响本地看板。
+- `projects.json` 按顺序匹配项目、业务和专长关键词，对应 `project`、`service` 和 `specialty`。可指定兜底协调人 `coordinator`、最终汇报人 `reporter` 和改版的两位前置负责人 `redesign`。任务开头可用岗位 ID 加冒号直接指定。
+- `routing.json` 定义模型和各岗位可选项。示例为 `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`。请替换成本机可用值，`effort` 可省略。未授权或空列表会禁用切换。
+- `preferences.json` 提供 `ownerName`、`language`、`showCompleted` 和 `chartCollapsed` 的默认值。已有本地偏好优先。
+
+刷新看板即可读取更新。关联文件损坏或缺失时看板提示异常并禁用切换。Windows 的关联记录位于 `%APPDATA%\Team Pulse\source.json`。用 `node scripts/profile.mjs export <新目录>` 导出四份文件，`import <目录>` 导入独立副本，`unlink` 恢复通用默认行为并解除配置限制。导出文件可能含团队隐私。对话、目标和个人偏好留在 Orca。
+
+顶部语言菜单支持跟随系统和九种语言，侧栏与主窗口共享设置。
+
+简体中文 · 繁體中文 · English · 日本語 · 한국어 · Español · Français · Deutsch · Português (Brasil)
+
+语言选择会更新界面和自动建议的步骤文案。Bot 名称、用户输入、任务原文和模型标识保留原样。不同语言的自然语言派工关键词覆盖范围有差异。
+
+## 数据与权限
+
+插件以当前用户权限运行可信 Node 工作进程。它调用本机 CLI，打开工作区和对话、读取 Agent 状态，并在插件存储中保存偏好、已派目标、报告与验收记录。确认切换 Agent 会修改 Bot 的默认绑定。投递给 Bot 的内容可能由其配置的模型服务处理。
+
+对插件 API 未提供的数据，插件以只读方式查询默认本机 SQLite 配置，按工作区、会话、事项与派工编号匹配记录，读取相关结项说明的前 1,600 个字符。不会查询 SQLite 消息正文。聊天列表命令可能返回问答内容，面板只接收所需的历史元数据。宿主数据库结构或配置变化可能导致记录不全。请勿公开真实看板截图和日志。
+
+## 从源码构建
+
+开发环境使用 Node.js 24、npm 和 Orca CLI。
+
+```sh
+npm ci
+npm run build
+npm test
+npx playwright install chromium
+npm run test:ui
+orca plugin check dist/pulse --json
+```
+
+构建目录为 `dist/pulse`。修改 `src/` 或 `worker/` 后重新构建。浏览器测试使用模拟宿主，不会给真实 Bot 派工，截图保存在 `artifacts/`。翻译文件在 `src/locales/`，修改时请保留占位符并运行两组测试。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 Team Pulse contributors。随包提供的依赖保留其[第三方许可证声明](THIRD_PARTY_NOTICES.txt)。

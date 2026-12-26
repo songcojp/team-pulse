@@ -1,0 +1,94 @@
+import {readFiles,validate} from '../worker/profile.mjs'
+const demo=validate(readFiles('examples/demo'))
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import activate from '../worker/index.mjs'
+import { teamFor,botRows,mapAgents,preferencesAfter } from '../worker/data.mjs'
+
+const bots=[{id:'A', name:'20 Journey Design', agent:'codex', specialty:'UX',chats:{count:2,home:true}},
+  {id:'B',name:'03 Growth Desk',agent:'antigravity',paused:true}]
+const agents=[{orcaSessionId:'s1',worktreeId:'folder:xyz',workspace:bots[0].name,agent:'codex',
+  title:bots[0].name,state:'working',updatedAt:Date.now(),lastAssistantMessage:'NEVER_EXPOSE'}]
+const hostSpaces=[{id:'folder:xyz',kind:'folder',name:bots[0].name,path:'/x/.orca/bots/20-ux-designer'}]
+function setup(nativeAgents) {
+  const handlers={},events={},opens=[],posts=[]
+  let store, broken=false
+  const host={
+    panels:{handle:(name,fn)=>handlers[name]=fn,post:name=>posts.push(name)},
+    storage:{get:async()=>store,set:async(k,v)=>{store=v}},
+    events:{on:(name,fn)=>events[name]=fn},
+    host:{has:name=>name==='agents.list'&&!!nativeAgents,call:async(name,data)=>{
+      if(name==='agents.list') return {agents:nativeAgents}
+      if(name==='workspace.list') return {workspaces:hostSpaces}
+      if(name==='workspace.open') {opens.push(data.workspaceId);return {opened:true}}
+      throw Error(name)
+    }}
+  }
+  async function read(cmd,op){
+    if(broken)throw Error('NEVER_EXPOSE')
+    if(cmd==='agent') return {agents}
+    if(op==='chats')return {bot:bots[0].name,chats:[{id:'s1',title:"your owner's agent: session label",lastAsked:'NEVER_EXPOSE'}]}
+    return {bots}
+  }
+  activate(host,read,undefined,()=>demo)
+  return {run:(key,value)=>handlers['board.'+key](value), events, opens, posts,
+    reset:()=>activate(host,read,undefined,()=>demo),fail:()=>{broken=true}}
+}
+test('exact roster assignment only, no prefix inference',()=>{
+  for(const role of demo.roles)assert.equal(teamFor(role.name,demo.roles),role.team)
+  assert.equal(teamFor('20 Example',demo.roles),'other')
+  assert.equal(teamFor(bots[0].name),'other')
+})
+test('only local bot folders match, ambiguous names and unrelated work are excluded',()=>{
+  const rows=botRows(bots,{})
+  const map=items=>mapAgents(items,rows,{},Date.now(),[]).tasks
+  assert.equal(map([...agents,{...agents[0],hostId:'ssh:x'},{...agents[0],worktreeId:'repo:x'}]).length,1)
+  assert.equal(mapAgents(agents,[...rows,rows.find(b=>b.id==='A')],{},Date.now(),[]).tasks.length,0)
+  assert.equal(rows[0].paused,true)
+})
+test('pinned older work stays visible and live work never ages out',()=>{
+  const stale={...agents[0],updatedAt:1,state:'done'}
+  const list=[stale,{...agents[0],orcaSessionId:'s2',updatedAt:1,state:'blocked'}]
+  assert.equal(mapAgents(list,botRows(bots,{}),{},Date.now(),[]).tasks.length,1)
+  assert.equal(mapAgents(list,botRows(bots,{}),{pins:['s1']},Date.now(),[]).tasks[0].id,'s1')
+})
+test('local overrides survive worker recreation, reset and do not mutate input',async()=>{
+  const s=setup();await s.run('read')
+  await Promise.all([s.run('pin',{id:'s1'}),s.run('move',{id:'A',team:'ops'})])
+  s.reset()
+  const result=await s.run('read')
+  assert.equal(result.tasks[0].pinned,true)
+  assert.equal(result.bots.find(b=>b.id==='A').team,'ops')
+  assert.equal(bots[0].team,undefined)
+  await s.run('move',{id:'A',team:''})
+  await s.run('pin',{id:'s1'})
+  const after=await s.run('read')
+  assert.equal(after.bots.find(b=>b.id==='A').team,'design')
+  assert.equal(after.tasks[0].pinned,false)
+})
+test('only known tasks can open a workspace and stale snapshots are marked',async()=>{
+  const s=setup()
+  const snapshot=await s.run('read')
+  assert.equal(snapshot.tasks[0].title,'session label')
+  assert.ok(!JSON.stringify(snapshot).includes('NEVER_EXPOSE'))
+  await assert.rejects(s.run('focus',{id:'bogus'}))
+  await s.run('focus',{id:'s1',workspaceId:'not-allowed'})
+  assert.deepEqual(s.opens,['folder:xyz'])
+  s.fail()
+  const stale=await s.run('read')
+  assert.ok(stale.error && stale.partial)
+  assert.equal(stale.tasks[0].canFocus,false)
+  await assert.rejects(s.run('focus',{id:'s1'}))
+})
+test('invalid mutations are rejected and events invalidate the board',()=>{
+  for(const op of ['move','pin','shell']) assert.throws(()=>preferencesAfter(op,{id:'none'}, {},{bots,tasks:[]}))
+  const s=setup()
+  s.events['agent.status.changed']({state:'working'})
+  assert.deepEqual(s.posts,['board.changed'])
+})
+test('a dispatched task title supersedes a chat label only for the matching session',async()=>{
+  const s=setup([{sessionId:'foreign',task:{title:'wrong'}},{sessionId:'s1',task:{title:'Review UI'}}])
+  assert.equal((await s.run('read')).tasks[0].title,'Review UI')
+  const other=setup([{sessionId:'foreign',task:{title:'wrong'}}])
+  assert.equal((await other.run('read')).tasks[0].title,'session label')
+})

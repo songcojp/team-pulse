@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Team Pulse</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  color-scheme:only dark;
+  --bg:#0c1018;--tile:#141b27;--line:#293445;--sub:#aabbd0;--text:#edf4ff;
+  --mint:#65efd0;--working:var(--mint);--blocked:#ff9484;--waiting:#ffce77;
+  --done:#adc2ec;--closed:var(--done);--idle:#9aaec8;--paused:#b4a9c8;
+  --dispatch:#6affdc;--collaboration:#c8a1ff;--message:#7ebfff;
+  background:var(--bg);color:var(--text);font:13px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif
+}
+body{
+  margin:auto;max-width:1920px;overflow-wrap:anywhere;
+  padding:calc(14px + env(safe-area-inset-top)) max(12px,2.2vw,env(safe-area-inset-right))
+  calc(24px + env(safe-area-inset-bottom)) max(12px,2.2vw,env(safe-area-inset-left))
+}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit;background:none;border:0;min-width:0;margin:0;padding:0}
+button,select,summary{cursor:pointer}
+button,select{min-height:34px;border-radius:8px}
+button{transition:color .15s,background-color .15s,border-color .15s}
+button:hover:not(:disabled),select:hover:not(:disabled){background-color:#ffffff0c;color:white}
+button:disabled,select:disabled,input:disabled{opacity:.48;cursor:default}
+:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+select,.search{background:#121a26;border:1px solid var(--line);padding:0 9px;color:#e0eafa}
+select{max-width:100%;text-overflow:ellipsis}
+option{background:#151e2b;color:var(--text)}
+svg{display:block;flex:none}
+h1,h2,h3,p{margin:0}
+h1{font-size:19px;letter-spacing:-.7px;line-height:1.2;font-weight:670;white-space:nowrap}
+h1 span{color:var(--mint);font-weight:450}
+h2{font-size:15px;line-height:1.4;font-weight:630}
+h3{font-size:13px;font-weight:600}
+small,.quiet,.meta{font-size:12px;color:var(--sub)}
+.mono,.num,time,#zoomLevel{font-family:Consolas,"SFMono-Regular",monospace;font-variant-numeric:tabular-nums}
+.row,header,.tools,.title,.meta,.head,nav,.warn,.controls,summary,.switch,.primary,.legend,.brand{
+  display:flex;align-items:center;gap:8px;min-width:0
+}
+.flex{flex:1;min-width:0}
+.end{margin-left:auto}
+.cut{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.icon{display:inline-grid;place-items:center;width:34px;flex:none;color:var(--sub)}
+.link{font-size:12px;color:var(--mint);padding:0 5px}
+.primary{
+  justify-content:center;background:linear-gradient(115deg,#174841,#15313a);
+  border:1px solid #347e70;color:#a2ffea;padding:0 12px;font-weight:600;white-space:nowrap
+}
+.primary:hover:not(:disabled){background:#8affe4;color:#0c2929;box-shadow:0 0 18px #4af8dc22}
+.secondary{border:1px solid var(--line);padding:0 12px;color:#d2e0f1;background:#172131}
+header{flex-wrap:wrap;gap:8px}
+.brand{gap:9px}
+#sync{font-size:11px;color:var(--sub);white-space:nowrap}
+#sync:before,.state:before,.key:before{
+  content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;
+  background:currentColor;vertical-align:2px
+}
+#sync.ok:before{background:var(--mint);box-shadow:0 0 9px var(--mint)}
+#sync.problem{color:var(--waiting)}
+#language{font-size:12px;max-width:142px}
+#refresh[aria-busy=true] svg{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.warn{padding:8px 11px;border:1px solid #604b2a;background:#2a231b;color:#ffda93;border-radius:9px;justify-content:space-between;margin-top:12px}
+.warn button{flex:none;text-decoration:underline;padding:0 5px}
+#stats{display:grid;grid-template-columns:repeat(var(--count,4),minmax(0,1fr));gap:7px;margin:15px 0 11px}
+.metric{
+  display:flex;align-items:center;gap:12px;text-align:left;padding:9px 15px;border-radius:10px;
+  border:1px solid #202b3a;background:linear-gradient(110deg,#151e2c,#121925)
+}
+.metric[aria-pressed=true]{border-color:var(--s);background:color-mix(in srgb,var(--s) 10%,var(--bg))}
+.num{font-size:24px;line-height:1.25;color:var(--s);letter-spacing:-1px}
+.state{color:var(--s);font-size:12px;white-space:nowrap}
+.metric .state{color:#c7d4e6}
+.metric .state:before{background:var(--s)}
+.tools{margin-bottom:13px;flex-wrap:wrap}
+.search{display:flex;align-items:center;gap:8px;border-radius:8px;color:var(--sub);flex:1 1 180px}
+.search:focus-within{border-color:var(--mint);box-shadow:0 0 0 2px #65efd016}
+.search input{outline:none;height:35px;width:100%;color:var(--text)}
+.search input::placeholder{color:#94a7c0}
+#team{width:190px;min-height:37px}
+.switch{cursor:pointer;font-size:12px;color:#c5d4e7;min-height:34px;white-space:nowrap;margin-left:6px}
+.switch input{
+  appearance:none;position:relative;width:32px;height:18px;border-radius:12px;
+  background:#344359;border:1px solid #495b72;cursor:pointer;flex:none
+}
+.switch input:before{
+  content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;
+  border-radius:50%;background:#d1deed;transition:transform .18s
+}
+.switch input:checked{background:#287664;border-color:#4abda2}
+.switch input:checked:before{transform:translateX(14px);background:#e1fff8}
+#workspace{display:grid;gap:14px;align-items:start;min-width:0}
+#chart,#detail,#feed{min-width:0}
+#chart{
+  border:1px solid #2b3a4e;border-radius:15px;overflow:hidden;
+  background:linear-gradient(135deg,#121d2b,#101621 68%);isolation:isolate
+}
+.title{padding:11px 14px 6px;flex-wrap:wrap}
+#total{font-size:12px;color:var(--sub)}
+#viewport{
+  position:relative;overflow:hidden;touch-action:none;cursor:grab;user-select:none;
+  min-height:230px;height:clamp(360px,62vh,850px);border-block:1px solid #253448;
+  background:radial-gradient(ellipse at 45% 15%,#16445142,transparent 72%),
+  radial-gradient(#3a4b625e .85px,transparent 1px) 0 0/16px 16px,#0e1520;
+  outline-offset:-3px;overscroll-behavior:contain
+}
+#viewport.dragging,#viewport.dragging .node{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+#map,#lines,#effects{position:absolute;inset:0;width:100%;height:100%}
+#lines,#effects{overflow:visible;pointer-events:none}
+#lines{z-index:0}
+#map{z-index:1;pointer-events:none}
+#effects{z-index:2}
+#graphEmpty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
+.node{
+  position:absolute;display:grid;grid-template-columns:32px minmax(0,1fr);grid-template-rows:34px 20px 24px;
+  column-gap:9px;row-gap:2px;align-items:center;padding:8px 11px;text-align:left;
+  border-radius:12px;border:1px solid color-mix(in srgb,var(--c) 30%,#26354a);
+  background:linear-gradient(115deg,color-mix(in srgb,var(--c) 6%,#152031),#141c29 80%);
+  box-shadow:0 4px 12px #03091444,inset 0 1px 0 #ffffff08;pointer-events:auto;
+  transition:opacity .18s,border-color .18s,box-shadow .18s
+}
+.node:hover:not(:disabled),.node:focus-visible{
+  border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 6px 18px #0005;z-index:2
+}
+.node[aria-pressed=true]{
+  border-color:var(--c);background:linear-gradient(115deg,color-mix(in srgb,var(--c) 18%,#152031),#182536);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 60%,transparent),0 0 25px color-mix(in srgb,var(--c) 15%,transparent)
+}
+.node.dim:not(:hover,:focus-visible,[aria-pressed=true]){border-color:#26354a;background:#101724;box-shadow:none}
+.disc{
+  position:relative;display:grid;place-items:center;width:31px;height:31px;border-radius:50%;
+  color:color-mix(in srgb,var(--c) 78%,white);font:700 13px Consolas,monospace;
+  background:color-mix(in srgb,var(--c) 15%,#0c1220);border:1px solid color-mix(in srgb,var(--c) 68%,#162131)
+}
+.disc:after{
+  content:"";position:absolute;right:-2px;bottom:-2px;width:7px;height:7px;border:2px solid #152031;
+  border-radius:50%;background:var(--s)
+}
+.node.on .disc:after{box-shadow:0 0 8px var(--s)}
+.node.paused .disc{border-style:dashed;opacity:.78}
+.nodeName{
+  font-size:13px;font-weight:650;line-height:16px;overflow:hidden;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere
+}
+.nodeMeta,.nodeTask{grid-column:1/-1;display:flex;align-items:center;gap:7px;min-width:0}
+.nodeMeta{color:#b1c5df;font-size:11px}
+.nodeMeta .state{font-size:11px;margin-left:auto}
+.nodeMeta .state:before{display:none}
+.nodeTask{border-top:1px solid #ffffff10;padding-top:5px;font-size:12px;color:#e1ebfa}
+.nodeTask.quiet{color:#94a9c2}
+.nodeTask:before{content:"";width:3px;height:12px;border-radius:3px;background:var(--s);flex:none}
+.nodeTask small{font-size:11px;color:var(--s);flex:none}
+.route{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.eventLine{opacity:.69;stroke-width:1.7}
+.burst{color:var(--beam);pointer-events:none}
+.trail,.spark,.ring,.halo{
+  opacity:0;animation-delay:var(--delay);animation-timing-function:linear;animation-fill-mode:both
+}
+.trail{
+  fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-dasharray:.28 1;
+  animation-name:transmit;animation-duration:1.2s;filter:drop-shadow(0 0 5px currentColor)
+}
+.spark{
+  fill:#fff;filter:drop-shadow(0 0 5px currentColor);animation-name:particle;
+  animation-duration:1s;offset-rotate:0deg
+}
+.ring,.halo{
+  transform-box:fill-box;transform-origin:center;stroke:currentColor;fill:none;stroke-width:1.7;
+  animation-name:ripple;animation-duration:.85s;animation-delay:calc(var(--delay) + .91s)
+}
+.halo{stroke:white;animation-name:ignite;filter:drop-shadow(0 0 6px currentColor)}
+@keyframes transmit{0%{stroke-dashoffset:.28;opacity:0}12%,78%{opacity:1}100%{stroke-dashoffset:-1;opacity:0}}
+@keyframes particle{0%{offset-distance:0;opacity:0}10%,91%{opacity:1}100%{offset-distance:100%;opacity:0}}
+@keyframes ripple{0%{transform:scale(.7);opacity:0}15%{opacity:1}100%{transform:scale(2.4);opacity:0}}
+@keyframes ignite{0%,100%{opacity:0}15%{opacity:1}50%{opacity:.7}}
+#graphBar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;flex-wrap:wrap}
+.controls{gap:2px;flex:none}
+.controls .icon{width:32px;min-height:32px}
+#zoomLevel{min-width:48px;font-size:12px;color:#d4e2f5}
+#fit{display:inline-flex;align-items:center;gap:5px;padding:0 8px;color:#c9d9ed;font-size:12px}
+#preview{font-size:12px;min-height:32px;padding:0 10px}
+#preview.playing{background:#86ffe5;color:#0c2426}
+.legend{flex-wrap:wrap;gap:5px 13px;font-size:11px;color:var(--sub)}
+.key{white-space:nowrap}
+.key:before{background:var(--k);box-shadow:0 0 6px color-mix(in srgb,var(--k) 55%,transparent)}
+#hint{color:var(--sub);font-size:11px}
+#traffic{border-top:1px solid #253143;padding:0 14px}
+summary{list-style:none;min-height:36px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"›";font-size:18px;color:var(--sub);line-height:1}
+details[open]>summary:after{transform:rotate(90deg)}
+#traffic summary{font-size:12px;color:var(--sub)}
+#eventList{max-height:204px;overflow:auto;padding-bottom:8px}
+.eventRow{display:flex;align-items:center;gap:8px;min-height:34px;padding:5px 0;border-top:1px solid #ffffff0b;font-size:12px}
+.eventRow time{color:var(--sub);font-size:11px}
+.eventRow .key{color:var(--k)}
+.eventRow b{color:var(--k)}
+#detail{background:var(--tile);border:1px solid #2b394b;border-radius:14px;overflow:auto;scrollbar-width:thin}
+.detailTop{
+  position:sticky;top:0;z-index:3;padding:11px 13px;background:#172131;
+  border-bottom:1px solid var(--line);border-radius:14px 14px 0 0
+}
+.detailTop h2{font-size:15px}
+#profile,#binding,.detailSection{padding:13px 15px;border-bottom:1px solid var(--line)}
+.detailSection:last-child{border:0}
+#profile .meta{padding:0 0 7px}
+#specialty{white-space:pre-wrap;color:#cad7e8;font-size:12px;margin-bottom:8px}
+.field{display:grid;gap:5px;min-width:0;font-size:12px;color:var(--sub)}
+.field select{width:100%;font-size:13px}
+#currentBinding{font-size:12px;color:#c8d9ef;margin:5px 0 9px;overflow-wrap:anywhere}
+#binding .quiet{margin-top:5px}
+#confirmation{margin-top:10px;padding:11px;border-radius:9px;background:#2a251e;border:1px solid #695331;color:#ffe1ac}
+#confirmation p{margin:7px 0 11px;font-size:12px;line-height:1.6}
+#confirmation .row{flex-wrap:wrap;justify-content:flex-end}
+#confirmation .primary{background:#ffda94;color:#2c2110;border-color:#ffda94}
+#bindResult{margin-top:8px;font-size:12px;color:var(--mint)}
+#bindResult.error{color:var(--blocked)}
+.detailSection .row{margin-bottom:3px}
+#historyList .historyRow{padding:9px 0;border-top:1px solid #263244}
+.historyRow p{font-size:13px}
+#detail .empty{padding:13px 0;font-size:12px;text-align:left}
+#detail .empty strong{font-size:13px}
+#feed{margin-top:20px}
+#scope{font-size:12px;font-weight:500;color:#b7c5d9;letter-spacing:.04em}
+nav{border-bottom:1px solid var(--line);gap:17px;margin-bottom:4px;flex-wrap:wrap}
+nav button{border-radius:0;color:var(--sub);min-height:39px;font-weight:600;border-bottom:2px solid transparent}
+nav [aria-pressed=true]{color:#fff;border-color:var(--mint)}
+#reset{font-weight:400;font-size:12px;color:var(--mint)}
+#selection{display:flex;align-items:center;gap:6px;padding:4px 9px;border:1px solid #38596a;border-radius:8px;background:#162934;color:#a4eee1;margin:9px 0;font-size:12px;width:fit-content;max-width:100%}
+#selection .icon{min-height:26px;width:26px}
+article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
+.head{align-items:flex-start;gap:4px}
+.task{
+  font-size:14px;line-height:1.5;font-weight:550;display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden;text-align:left;min-height:30px;padding:3px 2px
+}
+.open .task{display:block}
+.meta{gap:7px;padding:3px 2px;flex-wrap:wrap}
+.meta time{font-size:11px}
+.meta .cut{flex:1;min-width:50px}
+.info{padding:8px 3px;color:#c4d0e1;white-space:pre-wrap;font-size:12px}
+[data-pin][aria-pressed=true]{color:var(--waiting);background:#ffce7712}
+[data-focus]{color:var(--mint)}
+.member summary{font-weight:550}
+.member>.field{margin-top:7px}
+.member>.link{margin-top:5px}
+.empty{text-align:center;padding:27px 8px;color:var(--sub);grid-column:1/-1}
+.empty strong{display:block;color:#e0e8f4;font-size:14px;margin-bottom:4px}
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+@media(min-width:900px){
+  #workspace.inspecting{grid-template-columns:minmax(0,1fr) clamp(305px,27vw,390px)}
+  #detail{max-height:calc(100vh - 35px);position:sticky;top:15px}
+  #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;align-items:start}
+  #feed{margin-top:24px}
+  body.board #viewport{height:clamp(460px,calc(100vh - 320px),940px)}
+}
+@media(min-width:1450px){
+  #list{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:699px){
+  body{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+  header{gap:5px}
+  h1{font-size:17px}
+  .brand{gap:6px}
+  .brand svg{width:26px}
+  #language{width:108px;font-size:11px;padding:0 5px}
+  #openBoard{width:100%;margin-top:4px;min-height:37px}
+  #stats{gap:4px;margin:12px 0 9px}
+  .metric{display:grid;gap:1px;padding:7px 8px}
+  .num{font-size:22px}
+  .tools{gap:6px;margin-bottom:10px}
+  .search{flex-basis:50%;padding:0 7px}
+  #team{width:36%;padding:0 5px}
+  .switch{margin-left:0;min-height:29px}
+  .title{padding:9px 10px 5px;gap:6px}
+  #total{font-size:11px}
+  #viewport{height:clamp(300px,49vh,490px)}
+  #graphBar{padding:7px 9px;gap:5px}
+  .legend{width:100%;gap:5px 10px}
+  #hint{width:100%}
+  #traffic{padding:0 10px}
+  .eventRow{flex-wrap:wrap;gap:4px 7px}
+  .eventRow .flex{flex-basis:60%}
+  #feed{margin-top:16px}
+  nav{gap:12px}
+  #detail{scroll-margin-top:8px}
+  .detailTop{position:static}
+  #profile,#binding,.detailSection{padding:12px}
+}
+@media(max-width:399px){
+  header{gap:4px}
+  #sync{font-size:10px}
+  #language{width:87px}
+  #refresh{width:29px}
+  .metric{padding:6px 4px}
+  .metric .state{font-size:11px}
+  .metric .state:before{margin-right:4px;width:5px;height:5px}
+  #preview{padding:0 7px;gap:4px}
+  #fit{padding:0 5px}
+  .controls{gap:0}
+  .controls .icon{width:29px}
+  #zoomLevel{min-width:42px}
+  nav{gap:9px;font-size:12px}
+}
+@media(max-width:350px){
+  #sync{order:3;margin-left:0}
+  #language{order:1;margin-left:auto}
+  #refresh{order:2}
+  #openBoard{order:4}
+  .title h2{font-size:14px}
+  .title .link{padding:0 2px}
+  #total{font-size:10px}
+  #preview svg{display:none}
+  .legend{gap:4px 8px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .trail{opacity:.9;stroke-dasharray:none}
+  .halo{opacity:.9}
+}
+@media(forced-colors:active){
+  .node,.metric,.primary,.orgTeam,.switch input{border:1px solid ButtonText}
+  [aria-pressed=true]{outline:2px solid Highlight}
+  .route,.trail{stroke:CanvasText}
+  .switch input{appearance:auto}
+  .switch input:before{display:none}
+}
+#viewport{overflow:clip}
+#chart .title{padding-bottom:11px}
+.orgOwner,.orgTeam{
+  position:absolute;display:flex;align-items:center;gap:10px;
+  border-radius:11px;line-height:1.18;letter-spacing:.05px
+}
+.orgOwner{
+  justify-content:center;background:linear-gradient(115deg,#b1ffec,#73e5d1);
+  color:#082e30;border:1px solid #d2fff6;
+  box-shadow:0 0 27px #65efd029,0 5px 15px #020b1740;
+  font-size:17px
+}
+.orgOwner strong{font-weight:750}
+.orgTeam{
+  pointer-events:auto;text-align:left;padding:7px 12px 7px 15px;
+  color:#f3f8ff;border:1px solid color-mix(in srgb,var(--c) 58%,#26384c);
+  background:linear-gradient(110deg,color-mix(in srgb,var(--c) 17%,#132032),#192637);
+  box-shadow:0 4px 12px #03091440,inset 3px 0 var(--c)
+}
+.orgTeam strong{flex:1;min-width:0;font-size:14px;font-weight:680;text-wrap:balance}
+.orgTeam:hover:not(:disabled),.orgTeam[aria-pressed=true]{
+  border-color:var(--c);box-shadow:inset 3px 0 var(--c),0 0 0 1px var(--c),0 0 18px #ffffff0b
+}
+.orgCount{
+  flex:none;min-width:27px;text-align:center;padding:5px 6px;border-radius:7px;
+  font:700 14px/1.1 Consolas,monospace;color:var(--c);background:#08121fb8
+}
+.orgCompact .orgTeam:after{
+  content:"";width:7px;height:7px;border-right:2px solid var(--c);
+  border-bottom:2px solid var(--c);transform:rotate(-45deg);margin-right:3px
+}
+.orgCompact .orgTeam[aria-expanded=true]:after{transform:rotate(45deg)}
+#map .node{
+  grid-template-columns:29px minmax(0,1fr);grid-template-rows:32px 15px 19px;
+  gap:2px 8px;padding:7px 10px;border-radius:9px
+}
+#map .disc{width:28px;height:28px}
+#map .nodeName{font-size:13px;line-height:16px;color:#f3f7ff}
+#map .nodeMeta{color:#c1d0e6}
+#map .nodeTask{padding-top:3px;font-size:11.5px}
+#map .node.dim:not(:hover,:focus-visible,[aria-pressed=true]){opacity:.45}
+#lines .route:not(.eventLine){stroke-width:1.8;opacity:.76;vector-effect:non-scaling-stroke}
+#viewport.dragging .orgTeam{cursor:grabbing}
+#viewport.orgCompact{min-height:390px}
+@media(min-width:900px){
+  body.board #viewport:not(.orgCompact){height:clamp(570px,calc(100vh - 285px),960px)}
+}
+@media(forced-colors:active){
+  .orgOwner,.orgTeam,.orgCount{border:1px solid ButtonText;color:CanvasText;background:Canvas}
+}
+
+#chartMode{
+  flex:none;font-size:12px;min-height:34px;
+  padding:0 7px;border-color:#38596a;color:var(--mint)
+}
+@media(max-width:480px){
+  #chart .title{gap:6px}
+  #chart .title h2{flex:1 0 auto}
+  #chartMode{min-height:36px}
+  #directory{flex:none}
+}
+#chartToggle{display:flex;align-items:center;gap:6px;margin-left:auto;padding:0 9px;font-size:12px;white-space:nowrap}
+#chartToggle:before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(225deg);margin-top:4px}
+#chartToggle[aria-expanded=false]:before{transform:rotate(45deg);margin-top:-3px}
+#workspace.folded{grid-template-columns:minmax(0,1fr)}
+#workspace.folded #chart>:not(.title),
+#workspace.folded .title>:not(#graphTitle,#chartToggle),
+#workspace.folded #detail{display:none}
+#workspace.folded #chart .title{padding:5px 12px}
+#workspace.folded+#feed{margin-top:12px}
+#chart #directory{margin-left:0}
+#map .orgOwner{pointer-events:auto;padding:0 11px;gap:7px}
+#map .orgOwner:hover:not(:disabled){color:#082e30;box-shadow:0 0 0 2px var(--mint),0 0 28px #65efd044}
+.orgOwner strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orgOwner:after{content:"✎";font-size:15px;flex:none}
+#ownerEditor{padding:10px 14px 13px;border-top:1px solid var(--line);background:#142332}
+#ownerEditor .row{flex-wrap:wrap;justify-content:flex-end;margin-top:8px}
+#ownerEditor .field{max-width:440px}
+#ownerReset{margin-right:auto}
+.actionRow{display:flex;flex-wrap:wrap;gap:6px}
+.actionRow button{flex:1 1 auto;font-size:12px;padding:0 8px;min-height:36px}
+#assignBot{color:var(--mint);border-color:#35665f}
+#messageBot{color:var(--message)}
+#collabToggle{color:var(--collaboration)}
+.actionRow button[aria-expanded=true]{border-color:currentColor;background:#233446}
+#composer,#collabPanel{display:grid;gap:10px;margin-top:12px;min-width:0}
+#recipient{font-size:12px;color:var(--mint);white-space:pre-line}
+#composer input,#composer textarea,#ownerInput{
+  display:block;width:100%;min-width:0;padding:8px 10px;border-radius:8px;
+  font-family:inherit;font-size:13px;line-height:1.5;
+  background:#0e1622;border:1px solid #35465d;color:var(--text)
+}
+#composer textarea{resize:vertical;min-height:88px;max-height:45vh}
+#composer textarea:disabled{opacity:.55}
+#composer .row,#collabPanel .row{margin:0}
+#sendAvailability,#sendResult{margin-top:7px;font-size:12px;color:var(--waiting)}
+#sendResult.ok{color:var(--mint)}
+#collabList{max-height:min(380px,45vh);overflow:auto;scrollbar-width:thin}
+.collabRow{padding:9px 0;border-top:1px solid var(--line);font-size:12px}
+.collabRow .meta{justify-content:space-between;padding:0 0 4px}
+.collabRow .key{color:var(--k)}
+.collabRow p{margin-top:3px;color:var(--sub);white-space:pre-wrap}
+@media(max-width:480px){
+  #chart .title h2{flex:1 1 auto}
+  #chartToggle{min-height:36px}
+  #ownerEditor{padding:10px}
+  .actionRow button,#composer button,#ownerEditor button{min-height:40px}
+  #composer input,#composer textarea,#ownerInput{font-size:16px}
+}
+#commandToggle{gap:7px}
+#commandToggle[aria-expanded=true]{border-color:var(--mint)}
+#commandCenter{margin:12px 0 18px;padding:clamp(10px,1.4vw,22px);border:1px solid #33525b;border-radius:14px;background:linear-gradient(135deg,#12252d,#101823 55%);scroll-margin-top:8px}
+#commandCenter .row{flex-wrap:wrap}
+#commandCenter h2{font-size:18px}
+#commandCenter .caption{color:var(--mint);letter-spacing:.06em;font:600 11px/1.8 Consolas,monospace}
+#commandCenter .field{gap:5px;min-width:0}
+#commandCenter .quiet{line-height:1.65}
+#commandCenter :is(textarea,input,select){width:100%;max-width:100%;background:#0d1520;color:var(--text);border:1px solid #36485c;border-radius:8px;padding:8px 10px;font:inherit}
+#commandCenter textarea{resize:vertical;display:block}
+#commandCenter :is(textarea,input)::placeholder{color:#94a8bc}
+#commandCenter #ownerEditor{border-radius:8px;margin-top:8px}
+#commandGrid{display:grid;grid-template-columns:minmax(260px,0.75fr) minmax(0,1.45fr);gap:18px;margin-top:15px}
+#commandGrid>div{min-width:0}
+#commandGrid .ccLine{display:grid;gap:8px;grid-template-columns:minmax(78px,1fr) minmax(134px,1.65fr);margin:10px 0}
+#commandGrid .ccBox{margin:10px 0;border:1px solid #2c4050;background:#101a28;border-radius:10px;padding:12px}
+#commandGrid .ccBox:first-child{margin-top:0}
+#commandGrid .ccBox .ccBox{background:var(--bg);margin:8px 0 0;padding:10px 12px}
+#commandGrid .ccBox summary{cursor:pointer;flex-wrap:wrap;gap:6px}
+#commandGrid .ccBox summary:before{content:'›';color:var(--mint);font-size:19px;line-height:1}
+#commandGrid .ccBox summary:after{display:none}
+#commandGrid .ccBox[open]>summary:before{transform:rotate(90deg)}
+#commandCenter .ccTrack{height:5px;overflow:hidden;background:#2a3647;border-radius:6px;margin:11px 0}
+.ccTrack div{background:var(--mint);height:100%}
+.ccStep{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,.55fr) auto;gap:7px;align-items:center}
+.ccStep textarea{grid-column:1/-1}
+.ccStatus{border:1px solid currentColor;border-radius:5px;padding:1px 6px;font-size:12px}
+.ccNote{white-space:pre-wrap;margin:7px 0;color:#d7e6fa;overflow-wrap:anywhere;user-select:text}
+.ccReport{border-left:2px solid var(--mint);padding-left:10px}
+#commandFeedback{margin:8px 0;color:var(--waiting)}
+#commandGrid .ccBlank{padding:24px 16px;border:1px dashed #354c5c;border-radius:10px;margin-top:12px;text-align:center}
+#commandGrid .ccGap{margin:10px 0 4px}
+#commandGrid .ccBlank h3{margin-bottom:7px}
+#commandGrid .ccAction{padding-top:8px}
+#commandGrid .ccAction textarea{margin-bottom:6px}
+#commandGrid .ccAction button{font-size:12px}
+#commandCenter .ccTop{gap:10px}
+#commandCenter .ccTop h2{margin-right:auto}
+#commandGrid .ccStep .icon{color:var(--blocked)}
+#commandGrid .ccStep select{padding-left:6px}
+#commandGrid .ccId{font:12px Consolas,monospace;color:var(--mint)}
+#commandGrid .ccItem{color:var(--message)}
+#commandGrid .ccReport small{display:block}
+#map .orgOwner:after{content:'↗'}
+@media(max-width:850px){#commandGrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){
+  #commandCenter :is(textarea,input,select){font-size:16px}
+  #commandGrid .ccStep{grid-template-columns:minmax(0,1fr) auto}
+  #commandGrid .ccStep select:nth-child(2){grid-row:2;grid-column:1/-1}
+  #commandGrid .ccStep button{grid-column:2;grid-row:1}
+  #commandGrid .ccBox{padding:9px}
+  #commandGrid .ccBox .ccBox{padding:8px}
+  #commandGrid .ccBox summary strong{flex-basis:80%}
+  #commandGrid .ccLine{grid-template-columns:minmax(0,1fr)}
+  #commandCenter button{min-height:38px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="#65efd0" stroke-linecap="round" stroke-width="3" aria-hidden="true"><path d="M2 17h4l4-10 6 19 5-22 4 13h5"/></svg>
+    <h1>Team <span>Pulse</span></h1>
+  </div>
+  <button id="commandToggle" class="primary" aria-controls="commandCenter" aria-expanded="false"></button>
+  <span id="sync" class="end mono" role="status"></span>
+  <button id="refresh" class="icon" data-label="refresh">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M21 10A9 9 0 0 0 4 8m-1 6a9 9 0 0 0 17 2"/></svg>
+  </button>
+  <select id="language" data-label="language">
+    <option value="auto" data-i18n="auto"></option>
+  </select>
+  <button id="openBoard" class="primary" hidden>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>
+    <span data-i18n="openBoard"></span>
+  </button>
+</header>
+<div id="warning" class="warn" role="alert" hidden><span></span><button id="retry" data-i18n="retry"></button></div>
+<section id="commandCenter" hidden aria-labelledby="commandTitle">
+  <div class="row ccTop">
+    <h2 id="commandTitle"></h2>
+    <button class="link" id="editName" data-i18n="editOwner"></button>
+    <button class="icon" id="commandClose" data-label="closeCommand">×</button>
+  </div>
+        <div id="ownerEditor" hidden>
+        <label class="field"><span data-i18n="ownerLabel"></span>
+          <input id="ownerInput" maxlength="40" autocomplete="off">
+        </label>
+        <div class="row">
+          <button type="button" class="link" id="ownerReset" data-i18n="defaultOwner"></button>
+          <button type="button" class="secondary" id="ownerCancel" data-i18n="cancel"></button>
+          <button type="button" class="primary" id="ownerSave" data-i18n="save"></button>
+        </div>
+      </div>
+  <div id="commandGrid">
+    <div>
+      <label class="field"><span class="caption" id="goalLabel"></span>
+        <textarea id="goal" rows="4" maxlength="1000"></textarea>
+      </label>
+      <div class="ccLine">
+        <label class="field"><span id="priorityLabel"></span><select id="priority"><option>P0</option><option>P1</option><option selected>P2</option><option>P3</option></select></label>
+        <label class="field"><span id="dueLabel"></span><input id="due" type="date"></label>
+      </div>
+      <div class="row"><button class="primary" id="suggest"></button><button class="link" id="custom"></button></div>
+      <p id="planningHint" class="quiet ccGap"></p>
+      <p id="commandFeedback" role="status"></p>
+    </div>
+    <div>
+      <div id="plan" hidden>
+        <div class="row"><h3 class="caption flex" id="planTitle"></h3><button class="link" id="cancelPlan"></button></div>
+        <div id="steps"></div>
+        <p class="quiet" id="dispatchHint"></p>
+        <div class="row ccGap"><button class="secondary" id="addStep"></button><button class="primary end" id="startMission"></button></div>
+      </div>
+      <div class="row"><h3 id="missionTitle" class="caption flex"></h3><button class="link" id="toggleArchive"></button></div>
+      <div id="missions"></div>
+    </div>
+  </div>
+</section>
+<div id="stats" role="group" data-label="filterStates"></div>
+<div class="tools">
+  <label class="search">
+    <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+    <input id="search" type="search" autocomplete="off" data-label="search">
+  </label>
+  <select id="team" data-label="filterTeam"></select>
+  <label class="switch"><input id="showCompleted" type="checkbox" role="switch"><span data-i18n="showCompleted"></span></label>
+</div>
+<main>
+  <div id="workspace">
+    <section id="chart" aria-labelledby="graphTitle">
+      <div class="title">
+        <h2 id="graphTitle" data-i18n="graph"></h2>
+        <span id="total"></span>
+        <select id="chartMode" data-label="chartMode" aria-controls="viewport">
+          <option value="auto" data-i18n="chartAuto"></option>
+          <option value="full" data-i18n="chartFull"></option>
+          <option value="compact" data-i18n="chartCompact"></option>
+        </select>
+        <button id="directory" class="link end" data-i18n="directory"></button>
+        <button type="button" id="chartToggle" class="secondary" aria-expanded="true" aria-controls="viewport graphBar traffic detail"></button>
+      </div>
+
+      <div id="viewport" tabindex="0" role="region" aria-labelledby="graphTitle" aria-describedby="graphHelp">
+        <div id="world">
+          <svg id="lines" aria-hidden="true"></svg>
+          <div id="map"></div>
+          <svg id="effects" aria-hidden="true"></svg>
+        </div>
+        <div id="graphEmpty" hidden></div>
+      </div>
+      <p id="graphHelp" class="sr" data-i18n="graphHelp"></p>
+      <div id="graphBar">
+        <div class="controls" role="group" data-label="zoom">
+          <button class="icon" id="zoomOut" data-label="zoomOut">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>
+          </button>
+          <button id="zoomLevel" data-label="actualSize">100%</button>
+          <button class="icon" id="zoomIn" data-label="zoomIn">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+          </button>
+          <button id="fit" data-label="fit">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5M9 9h6v6H9z"/></svg>
+            <span data-i18n="fit"></span>
+          </button>
+        </div>
+        <button id="preview" class="primary" disabled data-label="previewHelp">
+          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M6 1 7.7 6.3 13 8l-5.3 1.7L6 15l-1.7-5.3L0 8l4.3-1.7ZM13 0l.8 2.2L16 3l-2.2.8L13 6l-.8-2.2L10 3l2.2-.8Z"/></svg>
+          <span></span>
+        </button>
+        <div class="legend">
+          <span class="key" style="--k:var(--dispatch)" data-i18n="dispatch"></span>
+          <span class="key" style="--k:var(--collaboration)" data-i18n="collaboration"></span>
+          <span class="key" style="--k:var(--message)" data-i18n="message"></span>
+        </div>
+        <span id="hint" role="status"></span>
+      </div>
+      <details id="traffic">
+        <summary><span id="trafficTitle" class="flex"></span></summary>
+        <div id="eventList"></div>
+      </details>
+    </section>
+    <aside id="detail" aria-labelledby="detailName" tabindex="-1" hidden>
+      <div class="row detailTop">
+        <h2 id="detailName" class="flex"></h2>
+        <button id="closeDetail" data-clear class="icon" data-label="closeDetail">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+        </button>
+      </div>
+      <section id="botActions" class="detailSection">
+        <div class="actionRow">
+          <button class="primary" id="homeChat" type="button" data-i18n="chat"></button>
+          <button type="button" class="secondary" id="assignBot" data-compose="dispatch" data-i18n="assign" aria-controls="composer" aria-expanded="false"></button>
+          <button type="button" class="secondary" id="messageBot" data-compose="message" data-i18n="sendMessage" aria-controls="composer" aria-expanded="false"></button>
+          <button type="button" class="secondary" id="collabToggle" data-i18n="records" aria-controls="collabPanel" aria-expanded="false"></button>
+        </div>
+        <p id="sendAvailability" class="quiet" role="status" hidden></p>
+        <div id="composer" role="group" aria-labelledby="recipient" hidden>
+          <p id="recipient"></p>
+          <label class="field" id="subjectField">
+            <span data-i18n="subject"></span>
+            <input id="sendSubject" maxlength="100" required autocomplete="off">
+          </label>
+          <label class="field">
+            <span data-i18n="content"></span>
+            <textarea id="sendBody" rows="4" maxlength="4000" required></textarea>
+          </label>
+          <div class="row">
+            <small id="sendCount" class="mono flex"></small>
+            <button type="button" id="cancelSend" class="link" data-i18n="cancel"></button>
+            <button type="button" id="sendBot" class="primary"></button>
+          </div>
+          <p id="sendResult" role="status" aria-live="polite" hidden></p>
+        </div>
+        <div id="collabPanel" hidden>
+          <div class="row">
+            <h3 class="flex" data-i18n="recentRecords"></h3>
+            <button type="button" id="collabRefresh" class="link"></button>
+          </div>
+          <p id="collabStatus" class="quiet" role="status"></p>
+          <div id="collabList"></div>
+        </div>
+      </section>
+      <div id="profile">
+        <div id="profileMeta" class="meta"></div>
+        <p id="specialty"></p>
+        <label class="field"><span data-i18n="move"></span><select id="moveTeam"></select></label>
+      </div>
+      <section id="binding" aria-labelledby="bindingTitle">
+        <h3 id="bindingTitle" data-i18n="binding"></h3>
+        <p id="currentBinding"></p>
+        <label id="presetField" class="field"><span data-i18n="switchAgent"></span><select id="preset"></select></label>
+        <p id="readOnly" class="quiet" data-i18n="readOnly" hidden></p>
+        <div id="confirmation" role="group" aria-labelledby="confirmTitle" aria-describedby="confirmImpact" hidden>
+          <strong id="confirmTitle"></strong>
+          <p id="confirmImpact" data-i18n="confirmImpact"></p>
+          <div class="row">
+            <button id="cancelBind" class="secondary" data-i18n="cancel"></button>
+            <button id="confirmBind" class="primary"></button>
+          </div>
+        </div>
+        <p id="bindResult" role="status" hidden></p>
+      </section>
+      <section class="detailSection">
+        <div class="row"><h3 id="activeTitle" class="flex"></h3><button class="link" id="botChats" data-i18n="viewChats"></button></div>
+        <div id="activeTasks"></div>
+      </section>
+      <section class="detailSection">
+        <div class="row">
+          <h3 class="flex" data-i18n="history"></h3>
+          <button id="historyToggle" class="link" aria-controls="historyList" aria-expanded="false"></button>
+          <button id="historyRefresh" class="link" data-i18n="refresh" hidden></button>
+        </div>
+        <p class="quiet" data-i18n="historyHelp"></p>
+        <div id="historyList" hidden></div>
+      </section>
+    </aside>
+  </div>
+  <section id="feed" aria-labelledby="scope">
+    <h2 id="scope"></h2>
+    <nav data-label="views">
+      <button data-view="tasks" aria-pressed="true"></button>
+      <button data-view="items" aria-pressed="false"></button>
+      <button data-view="workers" aria-pressed="false"></button>
+      <button data-view="pinned" aria-pressed="false"></button>
+      <button data-view="members" aria-pressed="false"></button>
+      <button id="reset" class="end" data-i18n="reset" hidden></button>
+    </nav>
+    <div id="selection" hidden><span class="cut"></span><button class="icon" id="clearBot" data-label="clearBot">×</button></div>
+    <div id="list" aria-busy="true"></div>
+  </section>
+</main>
+<div id="announcement" class="sr" role="status" aria-live="polite"></div>
+<script src="./ui.js"></script>
+</body>
+</html>

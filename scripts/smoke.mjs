@@ -1,0 +1,471 @@
+import assert from 'node:assert/strict'
+import {chromium} from 'playwright'
+import {mkdir} from 'node:fs/promises'
+import {pathToFileURL} from 'node:url'
+import {resolve} from 'node:path'
+import {readFiles,validate} from '../worker/profile.mjs'
+const demo=validate(readFiles('examples/demo'))
+const {teams,planning}=demo
+import {teamFor} from '../worker/data.mjs'
+import {createMission,decide} from '../worker/command.mjs'
+
+import {words,languages} from '../src/i18n.js'
+// Synthetic roster and content only. No host, real projects or chat data.
+const roles=demo.roles.map(r=>r.name)
+const bots=roles.map(name=>{
+  const id=name.slice(0,2)
+  const agent=['01','02','03','10','11','12','14','23','40'].includes(id)?'antigravity':'codex'
+  const model=agent==='codex'?(id==='41'?'gpt-6.2-sol':'gpt-6.3-astra'):
+    ['01','02','40'].includes(id)?'gemini-pro-orchestrator-neon':'gemini-pro-orchestrator'
+  const row={id,name,team:teamFor(name,demo.roles),defaultTeam:teamFor(name,demo.roles),specialty:'Sample role',agent,model}
+  return {...row,presets:id==='10'?[{id:'astra',label:'Astra',agent:'codex',model:'gpt-6.3-astra',effort:'high'}]:[]}
+})
+const tasks=[
+  ['21','working','Check component spacing'],
+  ['10','working','Cloudleaf · Verify sync'],
+  ['04','waiting','Review launch copy'],
+  ['02','blocked','Resolve device conflict'],
+  ['31','working','Pebble · Balance levels'],
+  ['00','done','Verify briefing sources'],
+  ['40','done','Check build environment']
+].map(([botId,state,title],i)=>({id:'s'+i,botId,state,title,updatedAt:Date.now()-i*90000,project:'Example',agent:bots.find(b=>b.id===botId).agent,pinned:false,canFocus:true}))
+const fixture={at:Date.now(),teams,planning,bots,tasks,events:[],eventsAvailable:true,language:'auto',showCompleted:true,partial:false,error:null}
+const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})
+await mkdir('artifacts',{recursive:true})
+try {
+ const record=process.argv.includes('--record')
+ for(const width of record?[1600]:[1440,1024,768,900,960,400,320,360]){
+  const height=width===1440?900:width===1600?1000:860
+  const page=await browser.newPage({locale:width===320?'en-US':'zh-CN',viewport:{width,height},recordVideo:record?{dir:'artifacts',size:{width,height}}:undefined,reducedMotion:width===320?'reduce':'no-preference'})
+  const errors=[]
+  const missions=[]
+  await page.exposeFunction('missionRequest',input=>{
+    if(input.op==='start'){
+      const mission=createMission(input,bots)
+      assert.deepEqual(mission.steps.map(s=>s.botId),['10','03','00'])
+      mission.steps[0].state='review'
+      mission.steps[0].report='双端测试通过 · 12 项已核验'
+      mission.steps[1].state='working'
+      missions.unshift(mission)
+    }else decide(missions[0],input)
+    return missions
+  })
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push('Network request')})
+  await page.addInitScript(({board,editor})=>{
+    window.board=board
+    window.orca={document:editor?{get:async()=>{window.documentRead=true;return {}}}:undefined,plugin:{on:(_,callback)=>{window.changed=callback},request:async(name,p)=>{
+      if(window.offline)throw Error('offline')
+      if(name==='board.read')return structuredClone(board)
+      if(name==='board.chat'){
+        if(typeof p.chatId!=='string')throw Error('Non-JSON chat target')
+        window.chatTarget=p;return true
+      }
+      if(name==='board.mission'){board.missions=await window.missionRequest(p);return true}
+      if(name==='board.events')return structuredClone({events:board.events,eventsAvailable:true})
+      if(name==='board.settings')Object.assign(board,p)
+      if(name==='board.collaborations'){
+        if(window.noRecords)throw Error('offline')
+        return [
+          {id:'a',from:'02',to:p.id,type:'dispatch',subject:'Review mobile navigation',at:Date.now()-145000},
+          {id:'b',from:p.id,to:'20',type:'collaboration',subject:'Confirm the new flow',at:Date.now()-120000},
+          {id:'c',from:'20',to:p.id,type:'message',subject:'Feedback collected',at:Date.now()-95000},
+          {id:'d',from:'00',to:'30',type:'message',subject:'unrelated',at:Date.now()-1000}
+        ]
+      }
+      if(name==='board.send'){
+        if(window.rejectSend)throw Error('delivery unconfirmed')
+        ;(window.sends ||= []).push(p)
+        return {accepted:true}
+      }
+      if(name==='board.open')window.launched=true
+      if(name==='board.history'){
+        if(window.noHistory)throw Error('denied')
+        return [{id:'archive',title:'Release checklist',state:'closed',updatedAt:Date.now()-150000000,agent:'codex'}]
+      }
+      if(name==='board.bind'){
+        const b=board.bots.find(b=>b.id===p.id)
+        const row=b.presets.find(r=>r.id===p.preset)
+        if(!row || b.model!==p.expectedModel || window.refuse)throw Error('stale')
+        window.bound=p
+        b.model=row.model;b.agent=row.agent
+      }
+      if(name==='board.focus')window.focused=p.id
+      if(name==='board.pin'){const t=board.tasks.find(t=>t.id===p.id);t.pinned=!t.pinned}
+      if(name==='board.move'){const b=board.bots.find(b=>b.id===p.id);b.team=p.team||b.defaultTeam}
+    }}}
+  },{board:fixture,editor:width>=900})
+  await page.goto(pathToFileURL(resolve(width>=900?'panel/board.html':'panel/index.html')).href)
+  page.setDefaultTimeout(15000)
+  const click=selector=>page.locator(selector).first().click()
+  const wait=ms=>page.waitForTimeout(ms)
+  const select=(selector,value)=>page.locator(selector).selectOption(value)
+  const count=async(selector,n)=>assert.equal(await page.locator(selector).count(),n,selector)
+  const event=async(rows)=>page.evaluate(rows=>{
+    for(const [from,to,type] of rows) window.board.events.push({id:'e'+window.board.events.length,from,to,type,at:Date.now()})
+    return window.pulse.refresh()
+  },rows)
+  const flow=[['02','10','dispatch'],['10','21','collaboration'],['21','31','message']]
+  await page.waitForSelector('.orgOwner')
+  await wait(300)
+  await count('#map .node',20)
+  await count('#list article',7)
+  await count('.orgTeam',5)
+  const verifyTree=async()=>{
+    const {edges,departments,roster}=await page.evaluate(()=>({
+      edges:[...document.querySelectorAll('#lines .route:not(.eventLine)')].map(el=>[el.dataset.from,el.dataset.to]),
+      departments:[...document.querySelectorAll('.orgTeam')].map(el=>el.dataset.department),
+      roster:window.board.bots.map(b=>[b.team,b.id])
+    }))
+    const groups=['ops','eng','design','product','platform']
+    if(roster.some(([team])=>team==='other'))groups.push('other')
+    await count('.orgOwner',1)
+    assert.deepEqual(departments.sort(),groups.sort())
+    const expected=[...groups.map(id=>['owner','team:'+id]),...roster.map(([team,id])=>['team:'+team,id])]
+    const expanded=await page.evaluate(()=>document.querySelector('.orgTeam[aria-expanded=true]')?.dataset.department)
+    const compact=await page.locator('#viewport.orgCompact').count()
+    assert.deepEqual(edges.sort(),expected.filter(([parent])=>!compact || parent==='owner' || parent==='team:'+expanded).sort(),'every member has one parent and every team connects to Owner')
+  }
+  const verifyFrame=async selector=>{
+    const clipped=await page.evaluate(selector=>{
+      const bounds=document.querySelector('#viewport').getBoundingClientRect()
+      return [...document.querySelectorAll(selector)].filter(el=>{
+        const r=el.getBoundingClientRect()
+        return !r.width || r.left<bounds.left-1 || r.top<bounds.top-1 || r.bottom>bounds.bottom+1 || r.right>bounds.right+1
+      }).map(el=>el.dataset.bot||el.dataset.department||'root')
+    },selector)
+    assert.deepEqual(clipped,[],width+'px overview has clipped nodes')
+  }
+  assert.deepEqual(await page.locator('.orgCount').allTextContents(),['6','6','4','2','2'])
+  await verifyTree()
+  const compact=await page.locator('#viewport.orgCompact').count()
+  assert.equal(!!compact,width<900)
+  await verifyFrame(!compact?'.orgOwner,.orgTeam,#map .node':'.orgOwner,.orgTeam')
+  const language=async code=>{
+    await select('#language',code)
+    await page.waitForFunction(code=>document.documentElement.lang===code && !document.querySelector('#language').disabled,code)
+    assert.equal(await page.locator('#graphTitle').textContent(),words[code].graph)
+    assert.equal(await page.locator('#assignBot').textContent(),words[code].assign)
+  }
+  if(width===1440)await language('en')
+  await page.screenshot({path:'artifacts/organization-'+width+'.png'})
+  if(width===1440)await language('zh-CN')
+  if(!record){
+    await select('#chartMode','full')
+    await count('#map .node:visible',20)
+    await verifyTree()
+    await verifyFrame('.orgOwner,.orgTeam,#map .node')
+    await select('#chartMode','compact')
+    await verifyFrame('.orgOwner,.orgTeam')
+    await count('#map .node:visible',0)
+    await verifyTree()
+    await select('#chartMode',compact?'auto':'full')
+  }
+  if(compact) {
+    for(const group of ['ops','eng','design','product','platform']){
+      const header=page.locator('.orgTeam[data-department="'+group+'"]')
+      await header.press('Enter')
+      await verifyTree()
+      await count('#map .node:visible',bots.filter(b=>b.team===group).length)
+      await header.press('Escape')
+      await count('#map .node:visible',0)
+    }
+    await select('#team','platform')
+    const card=await page.locator('#map [data-bot="40"]').boundingBox()
+    const area=await page.locator('#viewport').boundingBox()
+    assert.ok(card.y>=area.y && card.y+card.height<=area.y+area.height+1)
+    await select('#team','ops')
+    await select('#team','')
+  }
+  assert.equal(await page.locator('#openBoard').isVisible(),width<900)
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  assert.equal(await page.evaluate(()=>document.documentElement.lang),width===320?'en':'zh-CN')
+  if(width>=900)assert.equal(await page.evaluate(()=>window.documentRead),true)
+  else {
+    await click('#openBoard')
+    assert.ok(await page.evaluate(()=>window.launched))
+  }
+  await page.mouse.move(0,0)
+  await page.screenshot({path:'artifacts/preview-'+width+'.png'})
+  if(record){
+    await wait(700)
+    for(const row of flow){await event([row]);await wait(650)}
+    await wait(650)
+    await click('#map [data-bot="10"]')
+    await wait(450)
+    await click('#assignBot')
+    await page.fill('#sendSubject','Review mobile navigation')
+    await page.fill('#sendBody','Check the first-run flow on mobile. Attach screenshots and list the remaining issues.')
+    await wait(1200)
+    await click('#cancelSend')
+    await click('#collabToggle')
+    await wait(1500)
+    await click('#collabToggle')
+    await click('#messageBot')
+    await page.fill('#sendBody','当前有需要我确认的事项吗？')
+    await wait(1100)
+    await click('#cancelSend')
+    await click('#closeDetail')
+    await wait(450)
+    await click('#chartToggle')
+    await wait(1500)
+    await click('#chartToggle')
+    await click('.orgOwner')
+    await click('#editName')
+    await page.fill('#ownerInput','Cloudleaf')
+    await wait(650)
+    await click('#ownerSave')
+    await wait(400)
+    await click('.switch')
+    await wait(600)
+    await select('#language','en')
+    await wait(900)
+    await event([['10','31','dispatch'],['31','21','collaboration'],['21','04','message']])
+    await wait(2350)
+    const video=page.video()
+    await page.close()
+    await video.saveAs('artifacts/demo.webm')
+    await video.delete()
+    continue
+  }
+  await click('.orgOwner')
+  await click('#editName')
+  await page.fill('#ownerInput','A&B <Ops>')
+  await click('#ownerSave')
+  await page.waitForSelector('#ownerEditor',{state:'hidden'})
+  await page.evaluate(()=>window.pulse.refresh())
+  assert.equal(await page.locator('.orgOwner strong').textContent(),'A&B <Ops>')
+  await count('.orgOwner ops',0)
+  await click('.orgOwner')
+  await click('#editName')
+  await click('#ownerReset')
+  await page.waitForSelector('#ownerEditor',{state:'hidden'})
+  await page.fill('#goal','10 Cloudleaf 发布准备，同时启动海外推广')
+  await click('#suggest')
+  await count('#steps .ccStep',3)
+  assert.equal(missions.length,0)
+  await page.evaluate(()=>window.pulse.refresh())
+  if(width===1440 || width===320){
+    for(const code of Object.keys(languages)){
+      await language(code)
+      assert.equal(await page.locator('#commandTitle').textContent(),words[code].command)
+      assert.equal(await page.locator('#steps [data-field=botId]').first().inputValue(),'10')
+      assert.equal(await page.locator('#steps [data-field=task]').first().inputValue(),'10 Cloudleaf 发布准备')
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,code+' layout at '+width)
+    }
+    await language(width===1440?'zh-CN':'en')
+  }
+  await click('#startMission')
+  await page.waitForSelector('[data-action=accept]')
+  assert.equal(missions.length,1)
+  await page.locator('#commandCenter').evaluate(el=>el.scrollIntoView())
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  if([1440,320,400].includes(width))await page.screenshot({path:'artifacts/command-'+width+'.png'})
+  await click('[data-step="1"] [data-action=report]')
+  await page.fill('[data-note]','<img src=x> 渠道准备完成')
+  await click('[data-action=confirm]')
+  await page.waitForSelector('[data-step="1"] [data-action=accept]')
+  await count('#missions img',0)
+  await click('[data-step="1"] [data-action=return]')
+  await page.fill('[data-note]','补充渠道比较')
+  await click('[data-action=confirm]')
+  await page.waitForFunction(()=>board.missions[0].steps[1].history.length===1)
+  await click('[data-step="0"] [data-action=accept]')
+  await page.waitForFunction(()=>board.missions[0].steps[0].state==='accepted')
+  await click('#commandClose')
+  await select('#language','en')
+  await page.waitForFunction(()=>document.documentElement.lang==='en')
+  assert.equal(await page.locator('#graphTitle').textContent(),'Organization chart')
+  await select('#language','zh-CN')
+  await page.waitForFunction(()=>document.documentElement.lang==='zh-CN')
+  await click('.switch')
+  await count('#list article',5)
+  await count('#stats [data-state=done]',0)
+  await click('.switch')
+  await count('#list article',7)
+  if(width===1440)await language('ja')
+  const zoom=()=>page.locator('#zoomLevel').textContent()
+  const old=await zoom()
+  await click('#zoomIn')
+  assert.notEqual(await zoom(),old)
+  await click('#zoomIn')
+  const box=await page.locator('#viewport').boundingBox()
+  const transform=()=>page.locator('#world').evaluate(el=>el.style.transform)
+  const before=await transform()
+  await page.mouse.move(box.x+box.width*.55,box.y+box.height*.66)
+  await page.mouse.down()
+  await page.mouse.move(box.x+box.width*.36,box.y+box.height*.28,{steps:6})
+  await page.mouse.up()
+  assert.notEqual(await transform(),before)
+  await page.locator('#viewport').press('Home')
+  await event(flow)
+  await page.waitForSelector('#effects .event[data-from="02"][data-to="10"]',{state:'attached'})
+  await count('#effects .event',3)
+  const spark=page.locator('#effects .event .spark').first()
+  const position=()=>spark.evaluate(el=>getComputedStyle(el).offsetDistance)
+  const start=await position()
+  await wait(120)
+  if(width!==320)assert.notEqual(await position(),start)
+  else assert.equal(await position(),start)
+  await count('#eventList .eventRow',3)
+  await page.evaluate(()=>window.pulse.refresh())
+  await count('#effects .event',3)
+  if(width===1440){
+    await wait(430)
+    await page.screenshot({path:'artifacts/flow.png'})
+  }
+  if(width===1440)await language('en')
+  await click('#preview')
+  await count('#effects .preview',20)
+  await click('#fit')
+  if(compact)await click('.orgTeam[data-department="eng"]')
+  await click('#map [data-bot="10"]')
+  await page.waitForSelector('#detailName')
+  await click('#homeChat')
+  assert.equal(await page.evaluate(()=>window.chatTarget.id),'10')
+  await count('#activeTasks article',1)
+  if(width===1024 || width===1440)await page.screenshot({path:'artifacts/inspection-'+width+'.png'})
+  await page.evaluate(()=>{window.noHistory=true})
+  await click('#assignBot')
+  assert.ok(await page.locator('#sendBot').isDisabled())
+  await page.fill('#sendSubject','Review mobile navigation')
+  await page.fill('#sendBody','Check the first-run flow on mobile. Attach screenshots and list the remaining issues.')
+  await page.press('#sendBody','Enter')
+  await page.evaluate(()=>window.pulse.refresh())
+  assert.ok(!await page.evaluate(()=>window.sends))
+  assert.match(await page.locator('#recipient').textContent(),/10 Cloudleaf/)
+  if(width===1440 || width===400)await page.screenshot({path:'artifacts/assign-'+width+'.png'})
+  await page.evaluate(()=>{window.rejectSend=true})
+  await click('#sendBot')
+  await page.waitForSelector('#sendResult')
+  assert.ok((await page.inputValue('#sendBody')).startsWith('Check'))
+  await page.evaluate(()=>{window.rejectSend=false})
+  await click('#sendBot')
+  await page.waitForSelector('#sendResult.ok')
+  assert.equal(await page.inputValue('#sendBody'),'')
+  await click('#messageBot')
+  await page.fill('#sendBody','项目进展如何？')
+  await click('#sendBot')
+  await page.waitForSelector('#sendResult.ok')
+  assert.deepEqual(await page.evaluate(()=>window.sends.map(m=>[m.kind,m.id,m.subject])),[
+    ['dispatch','10','Review mobile navigation'],['message','10','']])
+  await page.fill('#sendBody','draft for 10 only')
+  await click('#cancelSend')
+  await page.evaluate(()=>{window.noRecords=true})
+  await click('#collabToggle')
+  await page.waitForSelector('#collabStatus')
+  await page.evaluate(()=>{window.noRecords=false})
+  await click('#collabRefresh')
+  await page.waitForSelector('[data-record="a"]')
+  await count('#collabList .collabRow',3)
+  assert.deepEqual(await page.locator('.collabRow').evaluateAll(es=>es.map(el=>el.dataset.record)),['c','b','a'])
+  if(width===1440)await language('es')
+  if(width===1440 || width===320)await page.screenshot({path:'artifacts/records-'+width+'.png'})
+  const feedTop=()=>page.locator('#feed').evaluate(el=>el.getBoundingClientRect().top+window.scrollY)
+  const expandedTop=await feedTop()
+  await click('#chartToggle')
+  await page.waitForSelector('#workspace.folded')
+  await page.evaluate(()=>window.pulse.refresh())
+  assert.ok(await page.locator('#detail').isHidden())
+  assert.ok(await page.locator('#viewport').isHidden())
+  assert.ok(expandedTop-await feedTop()>300)
+  if(width===1440){await language('fr');await page.screenshot({path:'artifacts/collapsed.png'});await language('en')}
+  await click('#chartToggle')
+  await page.waitForSelector('#detail')
+  await page.locator('#collabToggle').press('Escape')
+  assert.ok(await page.locator('#collabPanel').isHidden())
+  assert.ok(await page.locator('#detail').isVisible())
+  await click('#historyToggle')
+  await page.waitForSelector('[data-history-retry]')
+  await page.evaluate(()=>{window.noHistory=false})
+  await click('[data-history-retry]')
+  await page.waitForSelector('[data-history-id="archive"]')
+  await click('[data-history-id="archive"] [data-chat]')
+  assert.equal(await page.evaluate(()=>window.chatTarget.chatId),'archive')
+  await select('#preset','astra')
+  assert.ok(await page.locator('#confirmation').isVisible())
+  if(width===1440)await page.screenshot({path:'artifacts/selected.png'})
+  await click('#cancelBind')
+  assert.ok(!await page.evaluate(()=>window.bound))
+  await select('#preset','astra')
+  await click('#confirmBind')
+  await page.waitForFunction(()=>window.bound?.preset==='astra')
+  assert.deepEqual(await page.evaluate(()=>window.bound),{id:'10',preset:'astra',expectedModel:'gemini-pro-orchestrator'})
+  await select('#moveTeam','platform')
+  await page.waitForFunction(()=>window.board.bots.find(b=>b.id==='10').team==='platform')
+  await verifyTree()
+  await select('#moveTeam','')
+  await page.waitForFunction(()=>window.board.bots.find(b=>b.id==='10').team==='eng')
+  await verifyTree()
+  await click('#closeDetail')
+  await click('#fit')
+  if(compact)await click('.orgTeam[data-department="design"]')
+  await click('#map [data-bot="21"]')
+  await page.waitForSelector('#readOnly')
+  await click('#messageBot')
+  assert.equal(await page.inputValue('#sendBody'),'')
+  await click('#cancelSend')
+  assert.ok(!await page.locator('#preset').isVisible())
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#detail',{state:'hidden'})
+  await click('#stats [data-state=working]')
+  await count('#list article',3)
+  await click('#reset')
+  await page.fill('#search','Cloudleaf')
+  await count('#list article',1)
+  await page.fill('#search','')
+  await click('#list [data-expand=s0]')
+  await click('#list [data-focus=s0]')
+  assert.equal(await page.evaluate(()=>window.focused),'s0')
+  await click('#list [data-pin=s0]')
+  await click('[data-view=pinned]')
+  await count('#list article',1)
+  await click('#directory')
+  await count('#list details',20)
+  await click('[data-view=tasks]')
+  await page.evaluate(()=>{
+    const make=(kind,id)=>({kind,id,botId:'12',state:'working',title:'#123 · '+kind,updatedAt:Date.now()})
+    board.tasks.push(make('item','i1'),make('worker','w1'),make('worker','w2'))
+    return window.pulse.refresh()
+  })
+  await click('[data-view=workers]')
+  await count('#list article',2)
+  await click('[data-view=items]')
+  await count('#list article',1)
+  await click('[data-view=tasks]')
+  await page.evaluate(()=>{window.offline=true})
+  await click('#refresh')
+  await page.waitForSelector('#warning')
+  await page.evaluate(()=>{window.offline=false;window.board.tasks[0].title='<img src=x onerror=alert(1)>'})
+  await click('#retry')
+  await page.waitForSelector('#warning',{state:'hidden'})
+  await count('article img,#map img',0)
+  await page.evaluate(()=>{
+    window.board.bots.push({id:'new',name:'New member',team:'other',model:'',agent:'',presets:[]})
+    for(const b of window.board.bots)if(b.team==='platform')b.team='eng'
+    return window.pulse.refresh()
+  })
+  await verifyTree()
+  await count('#map .node',21)
+  await page.evaluate(()=>{
+    window.board.teams=[{id:'alpha',name:'North'},{id:'bravo',name:'Lab',parent:'alpha',depth:1}]
+    for(const b of window.board.bots)b.team=b.id==='10'?'bravo':'alpha'
+    return window.pulse.refresh()
+  })
+  await count('.orgTeam',2)
+  const [parent,child]=await page.locator('.orgTeam').evaluateAll(els=>els.map(el=>[el.offsetLeft,el.offsetTop]))
+  assert.ok(child[0]>parent[0] && child[1]>parent[1])
+  await page.evaluate(()=>{
+    window.board.teams=[{id:'other'}]
+    for(const b of window.board.bots)b.team='other'
+    return window.pulse.refresh()
+  })
+  await count('.orgTeam',1)
+  await page.evaluate(()=>{window.board.tasks=[];window.board.bots=[];return window.pulse.refresh()})
+  await count('.orgOwner,.orgTeam,#map .node,#lines .route:not(.eventLine)',0)
+  await page.waitForSelector('#graphEmpty')
+  assert.deepEqual(errors,[])
+  console.log('OK',width,'command center, chat, items, workers, composer, records, owner, collapse, graph, localization, filters, events, history, switch, focus, pin, teams, recovery, escaping')
+  await page.close()
+ }
+}finally{ await browser.close() }

@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "teams": [
+    {
+      "id": "ops",
+      "name": {
+        "es": "Dirección y operaciones",
+        "fr": "Direction et opérations",
+        "pt-BR": "Direção e operações",
+        "zh-CN": "行政与商务运营",
+        "en": "Executive & Business Operations",
+        "ja": "経営・事業運営",
+        "zh-TW": "行政與商務營運",
+        "de": "Leitung und Betrieb",
+        "ko": "경영 및 운영"
+      }
+    },
+    {
+      "id": "eng",
+      "name": {
+        "es": "Producto e ingeniería",
+        "fr": "Produit et ingénierie",
+        "pt-BR": "Produto e engenharia",
+        "zh-CN": "产品与工程研发",
+        "en": "Product & Engineering",
+        "ja": "製品・開発",
+        "zh-TW": "產品與工程研發",
+        "de": "Produkt und Entwicklung",
+        "ko": "제품 및 개발"
+      }
+    },
+    {
+      "id": "design",
+      "name": {
+        "es": "Diseño y creatividad",
+        "fr": "Design et création",
+        "pt-BR": "Design e criação",
+        "zh-CN": "设计与创意",
+        "en": "Design & Creative",
+        "ja": "デザイン・制作",
+        "zh-TW": "設計與創意",
+        "de": "Design und Kreation",
+        "ko": "디자인 및 제작"
+      }
+    },
+    {
+      "id": "product",
+      "name": {
+        "es": "Producto y jugabilidad",
+        "fr": "Produit et jeux",
+        "pt-BR": "Produto e jogos",
+        "zh-CN": "产品与游戏策划",
+        "en": "Product & Gameplay",
+        "ja": "製品・ゲーム企画",
+        "zh-TW": "產品與遊戲策劃",
+        "de": "Produkt und Spielkonzept",
+        "ko": "제품 및 게임 기획"
+      }
+    },
+    {
+      "id": "platform",
+      "name": {
+        "es": "Plataforma y cumplimiento",
+        "fr": "Plateforme et conformité",
+        "pt-BR": "Plataforma e conformidade",
+        "zh-CN": "平台与合规",
+        "en": "Platform & Compliance",
+        "ja": "基盤・コンプライアンス",
+        "zh-TW": "平台與合規",
+        "de": "Plattform und Compliance",
+        "ko": "플랫폼 및 규정 준수"
+      }
+    }
+  ],
+  "roles": [
+    {
+      "id": "00",
+      "name": "00 Briefing Desk",
+      "team": "ops"
+    },
+    {
+      "id": "01",
+      "name": "01 Market Research",
+      "team": "ops"
+    },
+    {
+      "id": "02",
+      "name": "02 Portfolio Desk",
+      "team": "ops"
+    },
+    {
+      "id": "03",
+      "name": "03 Growth Desk",
+      "team": "ops"
+    },
+    {
+      "id": "04",
+      "name": "04 Channel Editor",
+      "team": "ops"
+    },
+    {
+      "id": "05",
+      "name": "05 Partnerships",
+      "team": "ops"
+    },
+    {
+      "id": "10",
+      "name": "10 Cloudleaf Mobile",
+      "team": "eng"
+    },
+    {
+      "id": "11",
+      "name": "11 Driftline Web",
+      "team": "eng"
+    },
+    {
+      "id": "12",
+      "name": "12 Lantern Media",
+      "team": "eng"
+    },
+    {
+      "id": "13",
+      "name": "13 Paperkite Tools",
+      "team": "eng"
+    },
+    {
+      "id": "14",
+      "name": "14 Pebble Arcade",
+      "team": "eng"
+    },
+    {
+      "id": "15",
+      "name": "15 Web Studio",
+      "team": "eng"
+    },
+    {
+      "id": "20",
+      "name": "20 Journey Design",
+      "team": "design"
+    },
+    {
+      "id": "21",
+      "name": "21 Interface Design",
+      "team": "design"
+    },
+    {
+      "id": "22",
+      "name": "22 Art Direction",
+      "team": "design"
+    },
+    {
+      "id": "23",
+      "name": "23 Illustration",
+      "team": "design"
+    },
+    {
+      "id": "30",
+      "name": "30 Product Planning",
+      "team": "product"
+    },
+    {
+      "id": "31",
+      "name": "31 Level Design",
+      "team": "product"
+    },
+    {
+      "id": "40",
+      "name": "40 Infrastructure",
+      "team": "platform"
+    },
+    {
+      "id": "41",
+      "name": "41 Compliance Desk",
+      "team": "platform"
+    }
+  ]
+}

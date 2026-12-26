@@ -1,0 +1,20 @@
+{
+  "name": "team-pulse",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:ui": "node scripts/smoke.mjs",
+    "check": "npm run build && npm test && orca plugin check . --json"
+  },
+  "dependencies": {
+    "motion": "15.0.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1"
+  },
+  "license": "MIT"
+}

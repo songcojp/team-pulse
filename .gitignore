@@ -1,0 +1,12 @@
+node_modules/
+.orca/
+dist/
+artifacts/
+*.log
+.env*
+**/source.json
+**/organization.json
+**/projects.json
+**/routing.json
+**/preferences.json
+!examples/demo/*.json
