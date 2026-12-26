@@ -58,9 +58,11 @@
     focus:'M9 5H4v15h15v-5M13 4h7v7M20 4 9 15'
   }
   const icon = name => `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${paths[name]}"/></svg>`
-  const status = value => {
+  const workingBot = state => state==='working' && !data.error
+  const status = (value,bot = false) => {
     const s = knownStates.includes(value) ? value : 'unknown'
-    return `<span class="state" style="--s:var(--${s === 'unknown' ? 'idle' : s})">${t(s)}</span>`
+    const live = bot && workingBot(s) ? ' workingBot' : ''
+    return `<span class="state${live}" style="--s:var(--${s === 'unknown' ? 'idle' : s})">${t(s)}</span>`
   }
   const empty = (title, text = '') => `<div class="empty"><strong>${esc(title)}</strong>${esc(text)}</div>`
   const code = b => String(b.name || '').match(/^\d+/)?.[0].slice(0,3) ||
@@ -642,7 +644,7 @@
       node.classList.toggle('paused',!!b.paused)
       node.style.setProperty('--c',teamColors.get(b.team))
       node.style.setProperty('--s',`var(--${s})`)
-      node.dataset.live = String(s === 'working')
+      node.dataset.live = String(workingBot(s))
       node.dataset.state = s
       node.setAttribute('aria-pressed',String(b.id === (reporting.editing ? reporting.member : selected)))
       node.setAttribute('aria-controls',reporting.editing ? 'reportEditor' : 'detail')
@@ -1001,7 +1003,7 @@
   function memberMarkup(b) {
     const id = esc(b.id)
     return `<details class="member" data-member="${id}" ${expanded.has(`member:${b.id}`) ? 'open' : ''}>
-      <summary data-key="member-${id}"><span class="flex">${esc(b.name || t('unknownMember'))}</span>${status(activity(b))}</summary>
+      <summary data-key="member-${id}"><span class="flex">${esc(b.name || t('unknownMember'))}</span>${status(activity(b),true)}</summary>
       <small>${esc(teams.get(b.team))}</small>
       <div class="info">${esc(b.specialty)}<div class="quiet">${esc([b.agent,b.model].filter(Boolean).join(' · ') || t('noModel'))}</div></div>
       <label class="field">${t('move')}<select data-key="move-${id}" data-move="${id}"
@@ -1142,7 +1144,7 @@
     if (!b) return
     renderActions()
     $('detailName').textContent = b.name || t('unknownMember')
-    renderInto('profileMeta',`${status(activity(b))}<span class="flex">${esc(teams.get(b.team))}</span>`)
+    renderInto('profileMeta',`${status(activity(b),true)}<span class="flex">${esc(teams.get(b.team))}</span>`)
     $('specialty').textContent = b.specialty || ''
     $('specialty').hidden = !b.specialty
     $('moveTeam').dataset.move = b.id

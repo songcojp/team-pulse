@@ -42,6 +42,22 @@ const tasks=[
 ].map(([botId,state,title],i)=>({id:'s'+i,botId,state,title,updatedAt:Date.now()-i*90000,project:'Example',agent:bots.find(b=>b.id===botId).agent,pinned:false,canFocus:true}))
 const fixture={at:Date.now(),teams,planning,bots,tasks,events:[],eventsAvailable:true,language:'auto',showCompleted:true,partial:false,error:null,
   organization:reportingTree(bots,demo.roles),chartView:'departments'}
+// Compare actual animations with the roster, including paused Bots and cached offline data.
+async function verifyBotMotion(page,expected=['10','21','31']){
+  const result=await page.locator('#map .node').evaluateAll(nodes=>{
+    const live=[],moving=[],reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
+    for(const node of nodes){
+      if(node.dataset.live==='true')live.push(node.dataset.bot)
+      const orbit=getComputedStyle(node.querySelector('.disc'),'::before').animationName
+      const sweep=getComputedStyle(node,'::after').animationName
+      if(orbit!=='none'||sweep!=='none')moving.push([node.dataset.bot,orbit,sweep])
+    }
+    return {live:live.sort(),moving:moving.sort(),reduce}
+  })
+  assert.deepEqual(result.live,expected)
+  assert.deepEqual(result.moving,result.reduce?[]:expected.map(id=>[id,'botOrbit','botSweep']))
+}
+
 const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})
 await mkdir('artifacts',{recursive:true})
 try {
@@ -125,6 +141,24 @@ try {
   await wait(300)
   await count('#map .node',20)
   await count('#list article',7)
+  await verifyBotMotion(page)
+  if(width===1440){
+    const disc=page.locator('#map [data-bot="10"] .disc')
+    const angle=await disc.evaluate(el=>getComputedStyle(el,'::before').transform)
+    await page.waitForFunction(start=>getComputedStyle(document.querySelector('#map [data-bot="10"] .disc'),'::before').transform!==start,angle)
+    await page.evaluate(()=>{
+      board.bots.find(b=>b.id==='21').paused=true
+      board.tasks.find(t=>t.botId==='10').state='done'
+      return pulse.refresh()
+    })
+    await verifyBotMotion(page,['31'])
+    await page.evaluate(()=>{
+      board.bots.find(b=>b.id==='21').paused=false
+      board.tasks.find(t=>t.botId==='10').state='working'
+      return pulse.refresh()
+    })
+    await verifyBotMotion(page)
+  }
   await count('#list article.open',0)
   if(width===1440 || width===320){
     await page.locator('#expandTasks').press('Enter')
@@ -495,6 +529,9 @@ try {
   await count('#list article',1)
   await click('#directory')
   await count('#list details',20)
+  const dots=page.locator('#list summary .state.workingBot')
+  assert.equal(await dots.count(),3)
+  assert.equal(await dots.first().evaluate(el=>getComputedStyle(el,'::before').animationName),width===320?'none':'botPulse')
   await click('[data-view=tasks]')
   await page.evaluate(()=>{
     const make=(kind,id)=>({kind,id,botId:'12',state:'working',title:'#123 · '+kind,updatedAt:Date.now()})
@@ -509,9 +546,11 @@ try {
   await page.evaluate(()=>{window.offline=true})
   await click('#refresh')
   await page.waitForSelector('#warning')
+  await verifyBotMotion(page,[])
   await page.evaluate(()=>{window.offline=false;window.board.tasks[0].title='<img src=x onerror=alert(1)>'})
   await click('#retry')
   await page.waitForSelector('#warning',{state:'hidden'})
+  await verifyBotMotion(page,['10','12','21','31'])
   await count('article img,#map img',0)
   await page.evaluate(()=>{
     window.board.bots.push({id:'new',name:'New member',team:'other',model:'',agent:'',presets:[]})
@@ -610,6 +649,7 @@ try {
   await page.locator('.orgTeam').first().waitFor()
   await click('[data-chart-view="reporting"]')
   await page.locator('#viewport.reporting').waitFor()
+  await verifyBotMotion(page)
   if(useDemo){
     await waitEdge('owner','00')
     await waitEdge('owner','02')

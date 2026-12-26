@@ -143,6 +143,30 @@ header{flex-wrap:wrap;gap:8px}
 }
 .node.on .disc:after{box-shadow:0 0 8px var(--s)}
 .node.paused .disc{border-style:dashed;opacity:.78}
+@media(prefers-reduced-motion:no-preference){
+  /* Keep motion on decorations so zoom, dragging and event paths share stable geometry. */
+  .node[data-live=true] .disc:before{
+    content:"";position:absolute;pointer-events:none;inset:-4px;border-radius:50%;
+    border:2px solid transparent;border-top-color:var(--working);border-right-color:#65efd060;
+    animation:botOrbit 2.1s linear infinite
+  }
+  .node[data-live=true]:after{
+    content:"";position:absolute;pointer-events:none;left:5%;bottom:-1px;width:30%;height:2px;
+    background:linear-gradient(90deg,transparent,var(--working) 66%,#d6fff7 82%,transparent);
+    animation:botSweep 2.8s ease-in-out infinite
+  }
+  .state.workingBot:before{animation:botPulse 1.9s ease-out infinite}
+  @keyframes botOrbit{to{transform:rotate(1turn)}}
+  @keyframes botSweep{
+    0%{transform:translateX(0);opacity:0}
+    15%,75%{opacity:1}
+    95%,100%{transform:translateX(200%);opacity:0}
+  }
+  @keyframes botPulse{
+    0%{box-shadow:0 0 0 0 #65efd0aa}
+    78%,100%{box-shadow:0 0 0 6px #65efd000}
+  }
+}
 .nodeName{
   font-size:13px;font-weight:650;line-height:16px;overflow:hidden;display:-webkit-box;
   -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere
