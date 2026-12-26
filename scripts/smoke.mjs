@@ -77,12 +77,13 @@ async function verifyBotMotion(page,expected=['10','21','31']){
       if(node.dataset.live==='true')live.push(node.dataset.bot)
       const orbit=getComputedStyle(node.querySelector('.disc'),'::before').animationName
       const sweep=getComputedStyle(node,'::after').animationName
-      if(orbit!=='none'||sweep!=='none')moving.push([node.dataset.bot,orbit,sweep])
+      const circuit=getComputedStyle(node.querySelector('.nodeName'),'::after').animationName
+      if(orbit!=='none'||sweep!=='none'||circuit!=='none')moving.push([node.dataset.bot,orbit,sweep,circuit])
     }
     return {live:live.sort(),moving:moving.sort(),reduce}
   })
   assert.deepEqual(result.live,expected)
-  assert.deepEqual(result.moving,result.reduce?[]:expected.map(id=>[id,'botOrbit','botSweep']))
+  assert.deepEqual(result.moving,result.reduce?[]:expected.map(id=>[id,'botOrbit','botSweep','botCircuit']))
 }
 
 async function verifyBlockedMotion(page,{id='02',online=true}={}){
@@ -104,6 +105,89 @@ async function verifyBlockedMotion(page,{id='02',online=true}={}){
   assert.equal(result.halo,moving?'blockedHalo':'none')
   assert.ok(result.list)
   assert.equal(result.count,1)
+}
+
+async function verifyEventPlayback(browser){
+  const page=await browser.newPage({viewport:{width:1440,height:900}})
+  page.setDefaultTimeout(7000)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.addInitScript(board=>{
+    window.board=board
+    window.orca={document:{get:async()=>({})},plugin:{on(){},request:async(name,p)=>{
+      if(name==='board.read')return structuredClone(board)
+      if(name==='board.events')return {events:board.events,eventsAvailable:board.eventsAvailable}
+      if(name==='board.settings'){Object.assign(board,p);return true}
+      throw Error(name)
+    }}}
+  },fixture)
+  await page.goto(pathToFileURL(resolve('panel/board.html')).href)
+  await page.waitForSelector('#map .node')
+  const live=page.locator('#effects .event')
+  const rows=page.locator('#eventList .eventRow')
+  const update=events=>page.evaluate(events=>{
+    board.events=events.map(e=>({type:'dispatch',from:'02',to:'10',at:Date.now(),...e}))
+    return pulse.refresh()
+  },events)
+  await page.click('#chartToggle')
+  await page.waitForSelector('#workspace.folded')
+  await update([{id:'first'},{id:'first'},{id:'old',at:Date.now()-61000},{id:'unknown',from:'missing'}])
+  assert.equal(await rows.count(),1)
+  assert.equal(await live.count(),0)
+  await page.click('#chartToggle')
+  await live.waitFor({state:'attached'})
+  assert.equal(await live.locator('.source,.arrival').count(),2)
+  assert.equal(await live.locator('.echo').count(),2)
+  assert.equal(await live.getAttribute('data-event-id'),'first')
+  const path=()=>live.locator('path.core').getAttribute('d')
+  const original=await path()
+  await page.waitForTimeout(700)
+  const [head,tail]=await live.evaluate(el=>[
+    parseFloat(getComputedStyle(el.querySelector('.heading')).offsetDistance),
+    parseFloat(getComputedStyle(el.querySelector('.trail.core')).strokeDashoffset)
+  ])
+  assert.ok(head>0 && head<100 && Math.abs(head+tail-8)<1,'trail should follow its moving head')
+  await page.screenshot({path:'artifacts/single-dispatch.png'})
+  await page.selectOption('#chartMode','compact')
+  assert.notEqual(await path(),original)
+  assert.ok(await live.evaluate(el=>parseFloat(el.style.getPropertyValue('--delay'))<0))
+  await page.selectOption('#chartMode','full')
+  assert.equal(await path(),original)
+  await live.waitFor({state:'detached',timeout:8000})
+  await page.evaluate(()=>pulse.refresh())
+  assert.equal(await live.count(),0,'an unchanged event must not restart')
+  assert.equal(await page.locator('.eventLine').count(),1)
+  await page.locator('#map [data-bot="10"]').press('Enter')
+  await update([{id:'during-dialog'}])
+  assert.equal(await live.count(),0)
+  await page.click('#closeDetail')
+  await live.waitFor({state:'attached'})
+  assert.equal(await live.getAttribute('data-event-id'),'during-dialog')
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{value:true,configurable:true})
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await update([{id:'while-hidden'},{id:'last'}])
+  assert.equal(await live.count(),0)
+  await page.evaluate(()=>{
+    delete document.hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  assert.equal(await live.count(),2)
+  // An event feed correction can keep both the same length and the same last ID.
+  await page.waitForTimeout(600)
+  await page.evaluate(()=>{board.events[0].id='corrected'})
+  await page.waitForSelector('#effects [data-event-id=corrected]',{state:'attached'})
+  assert.equal(await live.count(),2)
+  await update(Array.from({length:30},(_,i)=>({id:'rush'+i})))
+  assert.equal(await rows.count(),30)
+  assert.equal(await live.count(),12)
+  await page.evaluate(()=>{board.eventsAvailable=false;return pulse.refresh()})
+  assert.equal(await live.count(),0)
+  assert.equal(await page.locator('.eventLine').count(),0)
+  assert.deepEqual(errors,[])
+  await page.close()
+  console.log('OK single event, folded chart, reflow, deduplication, dialog, burst limit, unavailable feed')
 }
 
 // Check opening, task updates and manual roster refresh independently.
@@ -214,6 +298,7 @@ const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:proc
 await mkdir('artifacts',{recursive:true})
 try {
  const record=process.argv.includes('--record')
+ if(!record)await verifyEventPlayback(browser)
  if(!record)await Promise.all([1440,320].map(width=>verifyRosterChanges(browser,width)))
  for(const width of record?[1600]:[1440,1024,768,900,960,400,320,360]){
   const height=width===1440?900:width===1600?1000:860
@@ -602,10 +687,13 @@ try {
     assert.equal(await position(),start)
   }
   await count('#eventList .eventRow',3)
+  assert.equal(await page.locator('.eventLine').first().evaluate(el=>getComputedStyle(el).animationName),
+    width===320?'none':'recentTraffic')
+  await count('#effects .event .echo',width===320?0:6)
   await page.evaluate(()=>window.pulse.refresh())
   await count('#effects .event',3)
   if(width===1440){
-    await wait(430)
+    await wait(1360)
     await page.screenshot({path:'artifacts/flow.png'})
   }
   if(width===1440)await language('en')
@@ -1003,6 +1091,7 @@ try {
   assert.equal(await page.locator('[data-unit="unit:studio"] .orgCount').textContent(),'14')
   assert.equal(await page.locator('.reportUnit.source').textContent(),'Mail / Market feed / <Archive>')
   assert.equal(await page.locator('.reportUnit.source archive').count(),0)
+  assert.equal(await page.locator('.reportUnit.source').evaluate(el=>getComputedStyle(el).opacity),'1')
   assert.match(await bot('02').textContent(),/Delivery Office/)
   assert.match(await bot('02').getAttribute('aria-label'),/Portfolio Desk/)
   assert.ok(await page.evaluate(()=>{

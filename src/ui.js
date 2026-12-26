@@ -353,7 +353,7 @@
         [lane(b),y],[lane(b),ty],[tx,ty]]
     }
     const end = points.at(-1)
-    return {d:roundedPath(points),tx:end[0],ty:end[1],destination:b}
+    return {d:roundedPath(points),source:a,sx:points[0][0],sy:points[0][1],tx:end[0],ty:end[1],destination:b}
   }
 
   function orgPlace(el,p) {
@@ -458,6 +458,8 @@
       $(id).setAttribute('viewBox',`0 0 ${Math.max(g.width,1)} ${Math.max(g.height,1)}`)
     }
     drawLines()
+    // Rebuild active paths against the new geometry after the snapshot is complete.
+    if (g.events.length) queueMicrotask(playEvents)
     $('preview').disabled = !bots.size
     if (!bots.size) {
       g.x = g.y = 0
@@ -554,6 +556,9 @@
     layout()
   }
 
+  const eventRoute = event => routeBetween(event.from,event.to,
+    {dispatch:-4,collaboration:0,message:4}[event.type])
+
   function drawLines() {
     const markers = Object.entries(eventColors).map(([type,color]) =>
       `<marker id="arrow-${type}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
@@ -564,14 +569,18 @@
     for (const event of graph.events) recent.set(JSON.stringify([event.from,event.to,event.type]),event)
     let paths = ''
     for (const event of recent.values()) {
-      const offset = {dispatch:-4,collaboration:0,message:4}[event.type]
-      const route = routeBetween(event.from,event.to,offset)
+      const route = eventRoute(event)
       if (!route) continue
       paths += `<path class="route eventLine" data-event-type="${event.type}" d="${route.d}"
         stroke="${eventColors[event.type]}" marker-end="url(#arrow-${event.type})"/>`
     }
     renderInto('lines',`<defs>${markers}</defs><g>${rails}</g><g>${paths}</g>`)
   }
+
+  const eventBurstMs = 6200
+  const liveDuration = () => reduce.matches ? 2600 : eventBurstMs
+  const burstFrame = (name,p) =>
+    `<rect class="${name}" x="${p.x-2}" y="${p.y-2}" width="${p.w+4}" height="${p.h+4}" rx="11"/>`
 
   function burst(route,type,delay = 0,event = null) {
     const group = document.createElementNS('http://www.w3.org/2000/svg','g')
@@ -582,20 +591,34 @@
       group.dataset.from = event.from
       group.dataset.to = event.to
     }
+    const travel = event ? {dispatch:2620,collaboration:2950,message:2230} : {dispatch:1050,collaboration:1350,message:870}
     group.style.setProperty('--beam',eventColors[type])
-    group.style.setProperty('--travel',({dispatch:1050,collaboration:1350,message:870})[type]+'ms')
+    group.style.setProperty('--travel',travel[type]+'ms')
     group.style.setProperty('--delay',`${delay}ms`)
-    const {d,tx,ty,destination:p} = route
+    group.style.setProperty('--life',eventBurstMs+'ms')
+    const {d,sx,sy,tx,ty,source,destination} = route
+    group.style.setProperty('--flight',`path('${d}')`)
     const ring = `cx="${tx}" cy="${ty}" r="7"`
-    // Geometry is computed locally. Event text never enters SVG markup.
-    group.innerHTML = `<path class="trail" d="${d}" pathLength="1"/>
-      <path class="trail core" d="${d}" pathLength="1"/>
-      <circle class="spark glow" r="6" style="offset-path:path('${d}')"/>
-      <circle class="spark" r="3" style="offset-path:path('${d}')"/>
-      <rect class="arrival" x="${p.x-2}" y="${p.y-2}" width="${p.w+4}" height="${p.h+4}" rx="11"/>
-      <circle class="ring" ${ring}/><circle class="halo" ${ring}/>`
+    // All passes follow this single, locally computed route. No event text enters SVG.
+    const path = name => `<path class="${name}" d="${d}" pathLength="100"/>`
+    const echo = (lag,r) => `<g class="echo" style="--lag:${lag}ms">
+      ${path('trail')}<circle class="spark" r="${r}"/></g>`
+    const launch = !event ? '' : `${path('channel')}${burstFrame('source',source)}
+      <circle class="ring departure" cx="${sx}" cy="${sy}" r="7"/>
+      <circle class="emitter" cx="${sx}" cy="${sy}" r="4.5"/>`
+    const arrow = 'M-9-6 6 0-9 6-5 0Z'
+    const lead = event
+      ? `<path class="spark heading" d="${arrow}"/>`
+      : '<circle class="spark" r="3"/>'
+    group.innerHTML = `${launch}${path('trail')}${path('trail core')}
+      <circle class="spark glow" r="6"/>${lead}
+      ${event && !reduce.matches ? echo(580,3.6)+echo(1160,2.5) : ''}
+      ${burstFrame('arrival',destination)}
+      <circle class="ring" ${ring}/><circle class="halo" ${ring}/>
+      ${event ? `<path class="receipt" d="${arrow}" transform="translate(${tx-4} ${ty})"/>` : ''}`
     $('effects').append(group)
-    setTimeout(() => group.remove(),reduce.matches ? 1100 : delay+2300)
+    const lifetime = event ? delay+liveDuration() : reduce.matches ? 1100 : delay+2300
+    setTimeout(() => group.remove(),Math.max(0,lifetime))
   }
 
   function renderTraffic() {
@@ -634,13 +657,34 @@
     }
     drawLines()
     renderTraffic()
+    playEvents()
+  }
+
+  function playEvents() {
+    // Keep all recent records and routes, but bound the expensive SVG effects.
+    const now = Date.now()
+    const recent = graph.events.filter(e => now-e.at <= 60000).slice(-12)
+    const active = new Set(recent.map(e => e.id))
+    const running = new Set()
+    for (const group of all('#effects .event')) {
+      const id = group.dataset.eventId
+      if (!active.has(id)) group.remove()
+      else running.add(id)
+    }
+    if (!recent.length || document.hidden || folded() || document.querySelector('dialog:modal')) return
+    const box = viewport.getBoundingClientRect()
+    if (!box.width || !box.height || box.bottom <= 0 || box.top >= innerHeight) return
+
     let index = 0
-    for (const event of graph.events) {
-      if (graph.seen.has(event.id)) continue
-      const route = routeBetween(event.from,event.to,{dispatch:-4,collaboration:0,message:4}[event.type])
+    for (const event of recent) {
+      if (running.has(event.id)) continue
+      const route = eventRoute(event)
       if (!route) continue
-      graph.seen.set(event.id,now)
-      if (!document.hidden) burst(route,event.type,Math.min(1200,index++*90),event)
+      // Preserve the original start on relayout. Unseen events only start on a visible chart.
+      const start = graph.seen.get(event.id) ?? now + index++ * 140
+      if (now-start >= liveDuration()) continue
+      graph.seen.set(event.id,start)
+      burst(route,event.type,start-now,event)
     }
   }
 
@@ -1465,6 +1509,10 @@
     if (language === 'auto') applyLanguage()
   })
   new ResizeObserver(scheduleLayout).observe(viewport)
+  new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting) playEvents()
+  }).observe(viewport)
+  for (const dialog of all('dialog')) dialog.addEventListener('close',playEvents)
   setInterval(() => {
     if (document.hidden || !graph.events.length) return
     if (Date.now()-graph.events[0].at > 60000) updateEvents()

@@ -13,7 +13,7 @@ All screenshots use a fictional roster, simulated tasks and sample messages. The
 - **Organization chart.** Follow reporting lines and team groups. Filter by department or click a Bot to see its responsibilities, status and work in a dialog. Close it to return to the same spot on the chart. In edit mode, clicking a Bot selects it for changes.
 - **Edit structure.** Initialize unassigned Bots, drag a member to its manager or change its department and manager together.
 - **Agent setup.** Describe both kinds of changes in one request or leave the description blank for activity-based suggestions. Review the result before applying it.
-- **Live event trails.** Follow dispatches, collaboration and messages along color-coded paths. A warning icon pulses on blocked tasks and their Bots, even when other work continues. Preview the animation on demand. Reduced-motion settings show static paths.
+- **Live event trails.** A moving highlight marks working Bots. When one Bot contacts another, the sender lights up, a color-coded trail travels to the recipient, and the recipient pulses. The path shows direction for the rest of the 60-second activity window. A warning icon pulses on blocked tasks and their Bots, even when other work continues. Preview the animation on demand. Reduced-motion settings show static paths.
 - **Dispatch and review.** Turn goals into assignments with dependencies, track items and subtasks, and accept reports or send them back for revision.
 
 | Team groups | Edit structure |

@@ -161,8 +161,16 @@ header{flex-wrap:wrap;gap:8px}
   content:"";position:absolute;pointer-events:none;inset:-1px;border-radius:9px;
   border:1px solid color-mix(in srgb,var(--blocked) 70%,transparent)
 }
+@property --bot-turn{syntax:"<angle>";inherits:false;initial-value:0deg}
 @media(prefers-reduced-motion:no-preference){
   /* Keep motion on decorations so zoom, dragging and event paths share stable geometry. */
+  .node[data-live=true] .nodeName:after{
+    content:"";position:absolute;pointer-events:none;inset:0;border-radius:8px;padding:2px;
+    background:conic-gradient(from var(--bot-turn),transparent 72%,var(--working) 94%,var(--sweep,#d6fff7) 99%,transparent);
+    mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+    mask-composite:exclude;animation:botCircuit 4.2s linear infinite
+  }
+  @keyframes botCircuit{to{--bot-turn:1turn}}
   .node[data-live=true] .disc:before{
     content:"";position:absolute;pointer-events:none;inset:-4px;border-radius:50%;
     border:2px solid transparent;border-top-color:var(--working);border-right-color:var(--orbit,#65efd060);
@@ -212,31 +220,59 @@ header{flex-wrap:wrap;gap:8px}
 .nodeTask:before{content:"";width:3px;height:12px;border-radius:3px;background:var(--s);flex:none}
 .nodeTask small{font-size:11px;color:var(--s);flex:none}
 .route{fill:none;stroke-linecap:round;stroke-linejoin:round}
-.eventLine{opacity:.69;stroke-width:1.7}
-.eventLine[data-event-type=collaboration]{stroke-dasharray:8 4}
-.eventLine[data-event-type=message]{stroke-dasharray:2 5}
+.eventLine{opacity:.69;stroke-width:1.7;stroke-dasharray:15 5;--step:-20px;vector-effect:non-scaling-stroke}
+.eventLine[data-event-type=collaboration]{stroke-dasharray:8 4;--step:-12px}
+.eventLine[data-event-type=message]{stroke-dasharray:2 5;--step:-7px}
+@media(prefers-reduced-motion:no-preference){
+  .eventLine{animation:recentTraffic 1.65s linear infinite}
+  @keyframes recentTraffic{to{stroke-dashoffset:var(--step)}}
+}
 .burst{color:var(--beam);pointer-events:none}
-.trail,.spark,.ring,.halo,.arrival{
-  opacity:0;animation-delay:var(--delay);animation-timing-function:linear;animation-fill-mode:both
+:where(.burst) :is(.trail,.spark,.ring,.halo,.arrival,.source,.channel,.emitter){
+  opacity:0;animation-delay:calc(var(--delay) + var(--lag,0ms));animation-timing-function:linear;animation-fill-mode:both
 }
 .trail{
-  fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;stroke-dasharray:var(--tail,.24) 1;
+  fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;stroke-dasharray:var(--tail) 100px;
+  --tail:24px;--end:-76px;
   animation-name:transmit;animation-duration:var(--travel);filter:drop-shadow(0 0 5px currentColor)
 }
-.trail.core{--tail:.075;stroke:var(--beam-core,#f3ffff);stroke-width:2;filter:none}
+.trail.core{--tail:8px;--end:-92px;stroke:var(--beam-core,#f3ffff);stroke-width:2;filter:none}
 .spark{
   fill:var(--beam-core,#fff);filter:drop-shadow(0 0 5px currentColor);animation-name:particle;
-  animation-duration:var(--travel);offset-rotate:0deg
+  animation-duration:var(--travel);offset-path:var(--flight);offset-rotate:0deg
 }
 .spark.glow{fill:currentColor;filter:drop-shadow(0 0 9px currentColor)}
-.ring,.halo,.arrival{
+.spark.heading{offset-rotate:auto;stroke:currentColor;stroke-width:1.2;stroke-linejoin:round}
+.echo{opacity:.72}
+.echo+.echo{opacity:.48}
+.echo .trail{--tail:11px;--end:-89px;stroke-width:3;filter:none}
+.echo .spark{stroke:currentColor;stroke-width:1;filter:none}
+:where(.burst) :is(.ring,.halo,.arrival,.source){
   transform-box:fill-box;transform-origin:center;stroke:currentColor;fill:none;stroke-width:1.7;
   animation-name:ripple;animation-duration:.85s;animation-delay:calc(var(--delay) + var(--travel) - 65ms)
 }
 .arrival{animation-name:ignite;stroke-width:2.4;filter:drop-shadow(0 0 5px currentColor);fill:currentColor;fill-opacity:.07}
 .preview .arrival{stroke-dasharray:6 5}
 .halo{stroke:var(--beam-core,white);animation-name:ignite;filter:drop-shadow(0 0 6px currentColor)}
-@keyframes transmit{0%{stroke-dashoffset:var(--tail,.24);opacity:0}12%,82%{opacity:1}100%{stroke-dashoffset:calc(var(--tail,.24) - 1);opacity:0}}
+.event .channel{fill:none;stroke:currentColor;stroke-width:6;animation-name:channel;animation-duration:var(--life)}
+.event .source,.event .emitter{
+  animation-delay:var(--delay);animation-name:launch;animation-duration:calc(var(--travel) + 600ms);
+  stroke:currentColor;stroke-width:2.5;filter:drop-shadow(0 0 5px currentColor)
+}
+.event .emitter{fill:var(--beam-core,white)}
+.event .departure{animation-delay:var(--delay);animation-duration:1.25s}
+.event .source,.event .arrival{vector-effect:non-scaling-stroke}
+.event .arrival,.event .receipt{
+  animation:receive calc(var(--life) - var(--travel)) linear calc(var(--delay) + var(--travel) - 65ms) both
+}
+.event .receipt{fill:var(--beam-core,#fff);stroke:currentColor;stroke-width:1.25;stroke-linejoin:round}
+.event .ring:not(.departure){animation-duration:1.35s}
+.event .halo{animation-duration:1.75s}
+@keyframes channel{0%,100%{opacity:0}7%,48%{opacity:.18}73%{opacity:.10}}
+@keyframes launch{0%,100%{opacity:0}7%{opacity:1}40%{opacity:.75}70%{opacity:.35}}
+@keyframes receive{0%,100%{opacity:0}6%{opacity:1}22%{opacity:.65}36%{opacity:1}66%{opacity:.68}}
+/* Dash lengths use the same pathLength=100 scale as offset-distance, with matching units at both ends. */
+@keyframes transmit{0%{stroke-dashoffset:var(--tail);opacity:0}12%,82%{opacity:1}100%{stroke-dashoffset:var(--end);opacity:0}}
 @keyframes particle{0%{offset-distance:0;opacity:0}10%,91%{opacity:1}100%{offset-distance:100%;opacity:0}}
 @keyframes ripple{0%{transform:scale(.7);opacity:0}15%{opacity:1}100%{transform:scale(2.4);opacity:0}}
 @keyframes ignite{0%,100%{opacity:0}15%{opacity:1}50%{opacity:.7}}
@@ -406,8 +442,8 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 @media(prefers-reduced-motion:reduce){
   *,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   .trail{opacity:.9;stroke-dasharray:none}
-  .trail.core,.spark{display:none}
-  .halo,.arrival{opacity:.9}
+  .trail.core,.spark,.echo,.channel{display:none}
+  .burst :is(.halo,.arrival,.source,.emitter){opacity:.9}
 }
 @media(forced-colors:active){
   .node,.metric,.primary,.switch input{border:1px solid ButtonText}

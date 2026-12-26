@@ -101,8 +101,9 @@ setInterval(async()=>{
   try {
     const delta=await request('events')
     if(snapshot!==latest || !delta || running || document.hidden) return
-    if(delta.eventsAvailable!==latest.eventsAvailable ||
-        delta.events.length!==latest.events?.length || delta.events.at(-1)?.id!==latest.events?.at(-1)?.id) {
+    const previous=latest.events||[]
+    if(delta.eventsAvailable!==latest.eventsAvailable || delta.events.length!==previous.length ||
+        delta.events.some((event,i)=>event.id!==previous[i].id)) {
       notify({...latest,events:delta.events,eventsAvailable:delta.eventsAvailable})
     }
   } catch { /* The next full snapshot retries automatically. */ }

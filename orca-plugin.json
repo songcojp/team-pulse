@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "pulse",
   "name": "Team Pulse",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Owner command center, Bot organization, items and subtasks · 目标派工、汇报验收、组织架构与任务追踪",
   "engines": {
     "orca": ">=1.4.323"
