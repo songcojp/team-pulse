@@ -502,14 +502,30 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
 #draftDialog::backdrop{background:#030810ba}
 #draftDialog .row{flex-wrap:wrap;flex:none}
 #draftDialog .primary{white-space:normal}
-#draftBot{flex:1 1 180px}
+#draftBot,#draftMode{flex:1 1 180px}
+#draftChoose{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px}
+#draftPrompt{grid-column:1/-1}
+#draftDescription{width:100%;display:block;resize:vertical;max-height:36dvh;min-height:80px;
+  background:#0d1520;color:var(--text);border:1px solid #36485c;border-radius:8px;padding:8px 10px;font:inherit}
+#draftDescription::placeholder{color:#94a8bc}
+#draftRequest{max-height:18dvh;overflow:auto;flex:none;white-space:pre-wrap}
+#draftRequest summary{color:var(--sub)}
+#draftTabs button{padding:0 12px;color:var(--sub)}
+#draftTabs button[aria-pressed=true]{background:#193c40;color:#99ffe5;box-shadow:inset 0 0 0 1px #31675f}
+#draftTree{margin:0;padding:4px;list-style:none}
+#draftTree li{display:flex;align-items:baseline;gap:8px;padding:4px 6px 4px min(50%,calc(var(--depth)*16px));color:var(--sub)}
+#draftTree li:before{content:'└';color:#658299;flex:none}
+#draftTree li.root:before{content:'◆';font-size:10px}
+#draftTree li.branch{font-weight:650;color:var(--text)}
+#draftTree li.changed{color:var(--mint);background:#183339}
+#draftTree li.changed:after{content:'●';font-size:10px;margin-left:auto}
 #draftStatus{color:var(--sub)}
 #draftStatus.error{color:var(--waiting)}
-#draftRows{max-height:52dvh;overflow:auto;border-block:1px solid var(--line);scrollbar-width:thin}
+#draftRows,#draftTree{min-height:105px;max-height:52dvh;overflow:auto;border-block:1px solid var(--line);scrollbar-width:thin}
 #draftDialog label{display:flex;align-items:center;gap:10px;cursor:pointer;min-height:36px}
 #draftDialog input{flex:none;accent-color:var(--mint);width:16px;height:16px}
-#draftRows label{align-items:start;padding:10px 6px;border-bottom:1px solid var(--line)}
-#draftRows label:last-child{border:0}
+#draftRows>*{align-items:start;padding:10px 6px;border-bottom:1px solid var(--line)}
+#draftRows>:last-child{border:0}
 #draftRows label:has(:checked){background:#183339}
 #draftRows input{margin-top:2px}
 #draftRows .flex>*{display:block}
@@ -518,7 +534,8 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
 @media(max-width:480px){
   #draftDialog{padding:12px}
   #draftDialog button,#draftBot{min-height:40px}
-  #draftBot{flex-basis:100%;font-size:16px}
+  #draftChoose{display:block}
+  #draftBot,#draftMode,#draftDialog #draftDescription{width:100%;font-size:16px}
 }
 #reportEditor{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#101b28;border-top:1px solid #253448}
 #reportEditor select{width:min(220px,100%);flex:1 1 165px}
@@ -696,14 +713,31 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
           <button id="draftClose" class="icon" data-label="draftClose">×</button>
         </div>
         <p id="draftStatus" role="status" tabindex="-1"></p>
-        <div id="draftChoose" class="row">
+        <div id="draftChoose">
           <label for="draftBot" data-i18n="chooseBot"></label>
           <select id="draftBot"></select>
+          <label for="draftMode" data-i18n="draftMode"></label>
+          <select id="draftMode">
+            <option value="auto" data-i18n="draftAuto"></option>
+            <option value="reporting" data-i18n="draftReporting"></option>
+            <option value="departments" data-i18n="draftDepartments"></option>
+          </select>
+          <div id="draftPrompt" hidden>
+            <label for="draftDescription"><span data-i18n="draftDescription"></span><small id="draftCount" class="end"></small></label>
+            <textarea id="draftDescription" maxlength="4000" rows="4" required aria-describedby="draftStatus draftCount"></textarea>
+          </div>
         </div>
-        <label id="draftSelection" hidden><input type="checkbox" id="draftAll"><span data-i18n="draftAll"></span></label>
+        <details id="draftRequest" hidden><summary></summary><p></p></details>
+        <div class="row" id="draftTabs" hidden>
+          <button id="draftSeeTree" aria-controls="draftTree" data-i18n="draftPreview"></button>
+          <button id="draftSeeChanges" aria-controls="draftRows"></button>
+        </div>
+        <ul id="draftTree" data-label="draftPreview" hidden></ul>
         <div id="draftRows" hidden></div>
+        <label id="draftSelection" hidden><input type="checkbox" id="draftAll"><span></span></label>
         <div class="row">
           <button id="draftDiscard" class="link" data-i18n="draftDiscard" hidden></button>
+          <button id="draftRevise" class="secondary" data-i18n="draftRevise" hidden></button>
           <button id="draftRefresh" class="secondary end" data-i18n="draftRefresh" hidden></button>
           <button id="draftStart" class="primary end" data-i18n="draftStart"></button>
           <button id="draftApply" class="primary end" hidden></button>

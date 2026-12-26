@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:team-pulse:organization-proposal:v1",
+  "title": "Team Pulse text proposal v1",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "mode": {
+          "const": "reporting"
+        },
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/line"
+          },
+          "maxItems": 576
+        }
+      },
+      "required": [
+        "version",
+        "mode",
+        "token",
+        "rows"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "mode": {
+          "const": "departments"
+        },
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/create"
+              },
+              {
+                "$ref": "#/$defs/reparent"
+              },
+              {
+                "$ref": "#/$defs/membership"
+              }
+            ]
+          },
+          "maxItems": 576
+        }
+      },
+      "required": [
+        "version",
+        "mode",
+        "token",
+        "rows"
+      ]
+    }
+  ],
+  "$defs": {
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^(?!\\s)(?!.*[\\u0000-\\u001f\\u007f]).*\\S$"
+    },
+    "department": {
+      "type": "string",
+      "pattern": "^[dn][1-9][0-9]{0,2}$"
+    },
+    "line": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^m[1-9][0-9]{0,2}$"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^m[1-9][0-9]{0,2}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "required": [
+        "id",
+        "parent",
+        "reason"
+      ]
+    },
+    "create": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^n[1-9][0-9]{0,2}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(?!\\s)(?!.*[\\u0000-\\u001f\\u007f]).*\\S$"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/department"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "parent",
+        "reason"
+      ]
+    },
+    "reparent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^d[1-9][0-9]{0,2}$"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/department"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "required": [
+        "id",
+        "parent",
+        "reason"
+      ]
+    },
+    "membership": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^m[1-9][0-9]{0,2}$"
+        },
+        "team": {
+          "$ref": "#/$defs/department"
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "required": [
+        "id",
+        "team",
+        "reason"
+      ]
+    }
+  }
+}

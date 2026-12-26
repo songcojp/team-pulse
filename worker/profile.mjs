@@ -1,3 +1,4 @@
+import {validOrganization} from './validators.mjs'
 import {readFileSync,statSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {isAbsolute,join} from 'node:path'
@@ -19,24 +20,7 @@ const label=(s,n=128)=>typeof s==='string' && !!s && s===s.trim() && s.length<=n
 const list=(v,n=512)=>Array.isArray(v) && v.length<=n
 const unique=v=>new Set(v).size===v.length
 export const token=s=>typeof s==='string' && /^[a-zA-Z0-9][a-zA-Z0-9:._+/-]{0,159}$/.test(s)
-export function validate(profile){
-  shape(profile,files)
-  for(const key of files)check(profile[key]?.version===1,key+' version')
-  const {organization,projects,routing,preferences}=profile
-  shape(organization,['version','teams','roles','units'])
-  shape(projects,['version','rules','reporter','coordinator','redesign'])
-  shape(routing,['version','models','allow'])
-  const {teams,roles}=organization
-  check(list(teams,64) && list(roles),'organization')
-  const ids=new Set()
-  for(const t of teams){
-    shape(t,['id','name','parent'])
-    check(validId(t.id) && !['other','ungrouped'].includes(t.id) && !ids.has(t.id),'team ID')
-    ids.add(t.id)
-    if(typeof t.name==='object'){
-      check(t.name && label(t.name.en) && Object.keys(t.name).every(k=>validId(k) && label(t.name[k])),'team translations')
-    }else check(label(t.name),'team name')
-  }
+export function sortDepartments(teams){
   const sorted=[]
   function visit(parent,depth){
     for(const t of teams.filter(t=>t.parent===parent)){
@@ -47,11 +31,22 @@ export function validate(profile){
   }
   visit(undefined,0)
   check(sorted.length===teams.length,'team parent or cycle')
+  return sorted
+}
+export function validate(profile){
+  shape(profile,files)
+  for(const key of files)check(profile[key]?.version===1,key+' version')
+  const {organization,projects,routing,preferences}=profile
+  check(validOrganization(organization),'organization schema')
+  shape(projects,['version','rules','reporter','coordinator','redesign'])
+  shape(routing,['version','models','allow'])
+  const {teams,roles}=organization
+  const ids=new Set(teams.map(t=>t.id))
+  check(ids.size===teams.length,'duplicate team ID')
+  const sorted=sortDepartments(teams)
   const names=new Map()
   for(const role of roles){
-    shape(role,['id','name','team','reportsTo','title'])
-    check(role.title===undefined || label(role.title,80),'role title')
-    check(validId(role.id) && !names.has(role.id) && label(role.name) && ids.has(role.team),'role')
+    check(!names.has(role.id) && ids.has(role.team),'role')
     names.set(role.id,role.name)
   }
   check(unique([...names.values()]),'duplicate bot name')
@@ -92,13 +87,10 @@ export function validate(profile){
 }
 // Units annotate a manager's branch. They never become dispatch targets.
 function reportingUnits(input=[],reporting) {
-  check(list(input,64),'reporting units')
   const byId=new Map(), assigned=new Set()
   for(const unit of input) {
-    shape(unit,['id','name','parent','kind','members'])
     const {id,name,parent,kind='group',members=[]}=unit
-    check(validId(id) && !reporting.has(id) && !byId.has(id) && label(name,80) && validId(parent),'reporting unit')
-    check(list(members) && (kind==='group'||(kind==='source'&&!members.length)),'reporting unit kind')
+    check(!reporting.has(id) && !byId.has(id),'reporting unit')
     byId.set(id,{id,name,parent,kind,members})
   }
   return [...byId.values()].map(unit=>{

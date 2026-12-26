@@ -1,6 +1,6 @@
 {
   "name": "team-pulse",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "motion": "15.0.3"
   },
   "devDependencies": {
+    "ajv": "^8.20.0",
     "esbuild": "0.28.2",
     "playwright": "1.66.1"
   },

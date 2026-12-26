@@ -1,8 +1,23 @@
+import Ajv from 'ajv/dist/2020.js'
+import standalone from 'ajv/dist/standalone/index.js'
 import {build} from 'esbuild'
 import {readFile,writeFile,mkdir,copyFile,readdir,lstat} from 'node:fs/promises'
 import {join} from 'node:path'
 
 const text = path => readFile(path,'utf8')
+// Ship static validators so the worker needs neither npm nor runtime code generation.
+const schemas=['organization','organization-proposal'].map(name=>'schemas/'+name+'.schema.json')
+const ajv=new Ajv({code:{source:true,esm:true},ownProperties:true})
+const [profileId,proposalId]=(await Promise.all(schemas.map(text))).map(data=>{
+  const schema=JSON.parse(data)
+  ajv.addSchema(schema)
+  return schema.$id
+})
+await build({
+  stdin:{contents:standalone(ajv,{validOrganization:profileId,validProposal:proposalId}),resolveDir:process.cwd()},
+  bundle:true,format:'esm',platform:'node',minify:true,outfile:'worker/validators.mjs',
+  banner:{js:'// Generated from schemas/ by scripts/build.mjs.'}
+})
 const client = await build({
   entryPoints:['src/client.js'], bundle:true, platform:'browser', format:'iife',
   target:'chrome120', write:false, minify:true, legalComments:'none',
@@ -17,19 +32,19 @@ await mkdir('panel',{recursive:true})
 await writeFile('panel/index.html',page)
 await writeFile('panel/board.html',page.replace('<html ','<html data-surface="board" '))
 const notices=[]
-for (const name of ['motion','framer-motion','motion-dom','motion-utils']) {
-  notices.push(name+'\n'+await text('node_modules/'+name+'/LICENSE.md'))
+for (const name of ['motion','framer-motion','motion-dom','motion-utils','ajv']) {
+  notices.push(name+'\n'+await text('node_modules/'+name+(name==='ajv'?'/LICENSE':'/LICENSE.md')))
 }
-await writeFile('THIRD_PARTY_NOTICES.txt',notices.join('\n\n').replace(/\r\n/g,'\n'))
+await writeFile('THIRD_PARTY_NOTICES.txt',notices.join('\n\n').replace(/\r\n/g,'\n').trimEnd()+'\n')
 const {cover,screenshots}=JSON.parse(await text('orca-plugin.json'))
-const media=new Set([cover.path,...screenshots.map(item=>item.path),'docs/collapsed.png'])
+const media=new Set([cover.path,...screenshots.map(item=>item.path),'docs/collapsed.png','docs/describe-en.png','docs/preview-en.png','docs/describe-zh-CN.png','docs/preview-zh-CN.png'])
 for(const path of media){
-  if(!/^docs\/[a-z0-9-]+\.png$/.test(path))throw Error('Invalid preview path: '+path)
+  if(!/^docs\/[a-z0-9-]+(?:zh-CN)?\.png$/.test(path))throw Error('Invalid preview path: '+path)
 }
 const dest='dist/pulse'
-for (const path of ['worker','panel','docs','scripts','examples/demo']) await mkdir(join(dest,path),{recursive:true})
-const manifest=['orca-plugin.json','worker/profile.mjs','scripts/profile.mjs','worker/languages.mjs','worker/index.mjs','worker/data.mjs','worker/local.mjs','worker/routes.mjs','worker/delivery.mjs','worker/command.mjs','worker/work.mjs','worker/organization.mjs','worker/organization-draft.mjs','Team.teampulse','LICENSE','README.zh-CN.md','panel/index.html','panel/board.html',...['organization','projects','routing','preferences'].map(key=>'examples/demo/'+key+'.json'),...media,'THIRD_PARTY_NOTICES.txt','README.md']
-const allowed=new Set([...manifest,'worker','docs','panel','scripts','examples','examples/demo'])
+for (const path of ['schemas','worker','panel','docs','scripts','examples/demo']) await mkdir(join(dest,path),{recursive:true})
+const manifest=[...schemas,'worker/validators.mjs','worker/organization-text.mjs','orca-plugin.json','worker/profile.mjs','scripts/profile.mjs','worker/languages.mjs','worker/index.mjs','worker/data.mjs','worker/local.mjs','worker/routes.mjs','worker/delivery.mjs','worker/command.mjs','worker/work.mjs','worker/organization.mjs','worker/organization-draft.mjs','Team.teampulse','LICENSE','README.zh-CN.md','panel/index.html','panel/board.html',...['organization','projects','routing','preferences'].map(key=>'examples/demo/'+key+'.json'),...media,'THIRD_PARTY_NOTICES.txt','README.md']
+const allowed=new Set([...manifest,'schemas','worker','docs','panel','scripts','examples','examples/demo'])
 for(const path of await readdir(dest,{recursive:true})){
   if(!allowed.has(path.replaceAll('\\','/')) || (await lstat(join(dest,path))).isSymbolicLink())
     throw Error('Unexpected entry in package directory: '+path)

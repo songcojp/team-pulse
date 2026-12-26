@@ -2,25 +2,27 @@ import {createHash,randomUUID} from 'node:crypto'
 import {clean} from './data.mjs'
 import {sendToBot} from './delivery.mjs'
 import {reportingTree} from './organization.mjs'
+import {textRequest,textRows,projectText} from './organization-text.mjs'
+export {organizationTeams} from './organization-text.mjs'
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('base64url')
-
-export function organizationTeams(profile,prefs) {
-  const known=new Set(profile.teams.map(team=>team.id))
-  return [...profile.teams,...(prefs.organizationTeams||[]).filter(team=>!known.has(team.id))]
-}
-
 const label=team=>typeof team.name==='string'?team.name:team.name?.en||team.id
-const revision=({bots,teams,tree,prefs})=>digest([
-  bots.map(bot=>[bot.id,bot.name,bot.specialty,bot.team,bot.paused,Object.hasOwn(prefs.reporting||{},bot.id)]),
+const revision=({bots,teams,tree,prefs},mode)=>digest([
+  bots.map(bot=>[bot.id,bot.name,mode?null:bot.specialty,bot.team,bot.paused,Object.hasOwn(prefs.reporting||{},bot.id)]),
   teams.map(team=>[team.id,team.parent,team.name]),tree.revision
 ])
 
-export function makeOrganizationDraft(board,botId,signals,signalAvailable,nonce=randomUUID()) {
+export function makeOrganizationDraft(board,botId,signals,signalAvailable,nonce=randomUUID(),input={}) {
   const recipient=board.bots.find(bot=>bot.id===botId && !bot.paused)
   if(!recipient) throw Error('Bot unavailable')
   const memberKeys=new Map(board.bots.map((bot,i)=>[bot.id,`m${i+1}`]))
   const teamKeys=new Map(board.teams.filter(team=>team.id!=='other').map((team,i)=>[team.id,`d${i+1}`]))
+  const guided=input.mode!==undefined && input.mode!=='auto'
+  const draft={id:nonce,botId,botName:recipient.name,state:'unknown',subject:`[Pulse ${nonce}] Organization draft`,
+    revision:revision(board,guided),members:Object.fromEntries([...memberKeys].map(([id,key])=>[key,id])),
+    departments:Object.fromEntries([...teamKeys].map(([id,key])=>[key,id]))}
+  if(guided)return textRequest(input,board,draft)
+  if(input.description)throw Error('Choose a chart for the description')
   const rows=board.bots.map(bot=>[
     memberKeys.get(bot.id),bot.name,clean(bot.specialty,72),teamKeys.get(bot.team)??null,
     Object.hasOwn(board.tree.parents,bot.id) ? memberKeys.get(board.tree.parents[bot.id])??'owner' : null,
@@ -38,16 +40,14 @@ export function makeOrganizationDraft(board,botId,signals,signalAvailable,nonce=
     `Reply as one JSON object with token ${JSON.stringify(nonce)} and rows, e.g. {"token":${JSON.stringify(nonce)},"rows":[{"id":"m1","team":"d1","parent":"m2","reason":"Short evidence-based reason"}]}. team and parent are independently optional. Include only suggested changes. Use an empty rows array if no changes are supported.`,
     JSON.stringify(context)
   ].join('\n\n')
-  const draft={id:nonce,botId,botName:recipient.name,state:'unknown',subject:`[Pulse ${nonce}] Organization draft`,
-    revision:revision(board),members:Object.fromEntries([...memberKeys].map(([id,key])=>[key,id])),
-    departments:Object.fromEntries([...teamKeys].map(([id,key])=>[key,id])),contacts}
-  return {draft,body}
+  return {draft:{...draft,contacts},body}
 }
 
 export function publicOrganizationDraft(draft,board) {
   if(!draft)return null
-  const state=board && draft.revision!==revision(board) ? 'invalid' : draft.state
-  return {id:draft.id,botId:draft.botId,state,...(state==='ready'?{rows:draft.rows}:{})}
+  const state=board && draft.revision!==revision(board,draft.mode) ? 'invalid' : draft.state
+  return {id:draft.id,botId:draft.botId,state,...(draft.mode?{mode:draft.mode,description:draft.description}:{}),
+    ...(state==='ready'?{rows:draft.rows,...(draft.preview?{preview:draft.preview}:{})}:{})}
 }
 
 function proposalText(entries,token) {
@@ -57,7 +57,7 @@ function proposalText(entries,token) {
     for(const text of [entry.text,...blocks]) {
       try {
         const data=JSON.parse(text)
-        if(data?.token===token && Array.isArray(data.rows)) return data.rows
+        if(data?.token===token && Array.isArray(data.rows)) return data
       } catch { /* Orca's transcript can contain other assistant messages. */ }
     }
   }
@@ -65,8 +65,14 @@ function proposalText(entries,token) {
 }
 
 export function normalizeProposal(entries,draft,board) {
-  if(draft.revision!==revision(board)) throw Error('Organization changed')
-  const rows=proposalText(entries,draft.id)
+  if(draft.revision!==revision(board,draft.mode)) throw Error('Organization changed')
+  const reply=proposalText(entries,draft.id)
+  if(draft.mode) {
+    const rows=textRows(reply,draft,board)
+    projectText({...draft,rows},board)
+    return rows
+  }
+  const {rows}=reply
   const bots=new Map(board.bots.map(bot=>[bot.id,bot]))
   const known=new Map(board.teams.map(team=>[team.id,label(team)]))
   const newLabels=new Map()
@@ -107,9 +113,13 @@ export function normalizeProposal(entries,draft,board) {
 }
 
 export function applyOrganizationDraft(draft,ids,board) {
-  if(draft?.state!=='ready'||draft.revision!==revision(board)||!Array.isArray(ids)||!ids.length||ids.length>board.bots.length||
+  if(draft?.state!=='ready'||draft.revision!==revision(board,draft.mode)||!Array.isArray(ids)||!ids.length||ids.length>draft.rows.length||
     new Set(ids).size!==ids.length)throw Error('Refresh organization draft')
   const changes=new Map(draft.rows.map(row=>[row.id,row]))
+  if(draft.mode){
+    if(ids.length!==changes.size || !ids.every(id=>changes.has(id))) throw Error('Incomplete organization selection')
+    return projectText(draft,board).prefs
+  }
   const reporting=new Map(Object.entries(board.prefs.reporting||{}))
   const moves=new Map(Object.entries(board.prefs.moves||{}))
   const localTeams=new Map((board.prefs.organizationTeams||[]).map(team=>[team.id,team]))
@@ -141,11 +151,11 @@ export async function changeOrganizationDraft(input,board,metadata,read,save,sig
   if(input?.op==='start') {
     if(draft)throw Error('Review the existing organization draft')
     let signals=[],available=false
-    try {
+    if(input.mode===undefined || input.mode==='auto') try {
       const bindings=metadata.bindings(board.bots)
       if(bindings.length) {signals=metadata.organizationSignals(bindings);available=true}
     } catch { /* Role evidence still applies. */ }
-    const {draft:next,body}=makeOrganizationDraft(board,input.botId,signals,available)
+    const {draft:next,body}=makeOrganizationDraft(board,input.botId,signals,available,randomUUID(),input)
     await put(next)
     try {
       await sendToBot({id:next.botId,kind:'dispatch',subject:next.subject,body},board,read,signal,64000)
@@ -159,7 +169,7 @@ export async function changeOrganizationDraft(input,board,metadata,read,save,sig
   }
   if(input?.op!=='refresh') throw Error('Invalid organization action')
   if(!draft||draft.state==='invalid') return publicOrganizationDraft(draft)
-  if(draft.revision!==revision(board)) return publicOrganizationDraft(draft,board)
+  if(draft.revision!==revision(board,draft.mode)) return publicOrganizationDraft(draft,board)
   if(draft.state==='ready')return publicOrganizationDraft(draft)
   const chatId=metadata.organizationChat(draft.subject)
   if(!chatId) return publicOrganizationDraft(draft)
@@ -170,5 +180,6 @@ export async function changeOrganizationDraft(input,board,metadata,read,save,sig
   let rows
   try {rows=normalizeProposal(transcript.entries,draft,board)}
   catch {return put({...draft,state:'invalid'})}
-  return put({...draft,state:'ready',rows})
+  const preview=draft.mode?projectText({...draft,rows},board).preview:undefined
+  return put({...draft,state:'ready',rows,...(preview?{preview}:{})})
 }

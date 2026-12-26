@@ -1,7 +1,19 @@
 export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,reportName,context}) {
   const dialog = $('draftDialog'), picker = $('draftBot'), rows = $('draftRows')
   const all = $('draftAll'), selected = new Set()
+  const mode = $('draftMode'), description = $('draftDescription'), tree = $('draftTree')
+  const request = $('draftRequest')
+  let showTree = true
   let busy = '', failed = false, currentId, chosen, notice = ''
+  const guided = value => value==='reporting' || value==='departments'
+
+  function preview(items) {
+    renderInto('draftTree',items.map(({kind,name,depth,changed})=>{
+      const title = kind==='owner' ? reportName(null) : kind==='unassigned' ? t('unassigned') : name
+      const classes = [kind!=='bot' && 'branch',changed && 'changed',!depth && 'root'].filter(Boolean).join(' ')
+      return `<li class="${classes}" style="--depth:${Number(depth)}">${esc(title)}</li>`
+    }).join(''))
+  }
 
   function render() {
     const {data,bots,teams,parents} = context()
@@ -13,7 +25,9 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     if (draft?.id !== currentId) {
       currentId = draft?.id
       selected.clear()
-      rows.scrollTop = 0
+      rows.scrollTop = tree.scrollTop = 0
+      request.open = false
+      showTree = true
       notice = ''
     }
     // Only recommend once. Losing a recipient must never redirect a request.
@@ -22,6 +36,7 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
 
     const active = [...bots.values()].filter(b=>!b.paused)
     const choose = !draft && !failed
+    const text = guided(draft ? draft.mode : mode.value)
     if (choose && chosen===undefined) {
       const name = data.planning?.names?.[data.planning.coordinator]
       const matches = active.filter(b=>b.name===name)
@@ -30,12 +45,24 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     const ready = draft?.state==='ready' && Array.isArray(draft.rows)
     const changes = ready ? draft.rows : []
     const stale = draft && (draft.state==='invalid' || draft.state==='ready' && (!ready ||
-      changes.some(row=>!bots.has(row.id) || row.parent!=null && !bots.has(row.parent))))
+      text && changes.length && !draft.preview?.length ||
+      changes.some(row=>row.kind!=='department' && (!bots.has(row.id) || row.parent!=null && !bots.has(row.parent)))))
     const blocked = !!(busy || data.error || failed)
     $('draftChoose').hidden = $('draftStart').hidden = !choose
     if (choose) setOptions('draftBot',option('',t('chooseBot'))+active.map(b=>option(b.id,b.name)).join(''),chosen)
     picker.disabled = blocked || !active.length
-    $('draftStart').disabled = blocked || !chosen
+    mode.disabled = description.disabled = blocked
+    $('draftPrompt').hidden = !text
+    description.placeholder = t(mode.value==='reporting' ? 'draftReportExample' : 'draftTeamExample')
+    $('draftCount').textContent = description.value.length+' / 4000'
+    $('draftStart').disabled = blocked || !chosen || text && (!description.value.trim() || description.value.length>4000)
+    request.hidden = !draft || !text
+    if (!request.hidden) {
+      request.querySelector('summary').textContent = t(draft.mode==='reporting' ? 'draftReporting' : 'draftDepartments')
+      if (request.querySelector('p').textContent!==draft.description) request.querySelector('p').textContent = draft.description
+    }
+    $('draftRevise').hidden = !text || !(ready || stale)
+    $('draftRevise').disabled = blocked
     $('draftDiscard').hidden = !draft
     $('draftDiscard').disabled = !!busy || !!data.error
     $('draftRefresh').hidden = !failed && (!draft || ready || stale)
@@ -43,24 +70,42 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
 
     const status = $('draftStatus')
     const key = busy ? 'draftBusy' : data.error ? 'offline' : failed ? 'draftFailed' :
-      stale ? 'draftInvalid' : ready ? changes.length ? 'draftReady' : 'draftEmpty' : draft?.state==='unknown' ? 'draftUnknown' :
-      draft ? 'draftPending' : !active.length ? 'draftUnavailable' : 'draftIntro'
+      stale ? 'draftInvalid' : ready ? changes.length ? (text?'draftBatchReady':'draftReady') : 'draftEmpty' : draft?.state==='unknown' ? 'draftUnknown' :
+      draft ? 'draftPending' : !active.length ? 'draftUnavailable' : text ? 'draftPrivacy' : 'draftIntro'
     status.classList.toggle('error',!!(data.error || failed || stale || draft?.state==='unknown'))
     const message = (notice && key==='draftIntro' ? t(notice)+' ' : '')+t(key,{name:reportName(draft?.botId)})
     if (status.textContent!==message) status.textContent = message
 
-    rows.hidden = $('draftSelection').hidden = $('draftApply').hidden = !changes.length || stale
-    if (rows.hidden) return
+    const review = changes.length && !stale
+    $('draftSelection').hidden = $('draftApply').hidden = !review
+    $('draftTabs').hidden = !review || !text
+    tree.hidden = !review || !text || !showTree
+    rows.hidden = !review || !tree.hidden
+    if (!review) return
+    if (text) {
+      $('draftSeeTree').setAttribute('aria-pressed',String(showTree))
+      $('draftSeeChanges').setAttribute('aria-pressed',String(!showTree))
+      $('draftSeeChanges').textContent = t('draftChanges',{count:changes.length})
+      preview(draft.preview)
+    }
+    $('draftSelection').querySelector('span').textContent = t(text ? 'draftConfirmAll' : 'draftAll')
+    const change = (label,a,b) => `<span class="change">${esc(t(label))} · ${esc(a)} → ${esc(b)}</span>`
     renderInto('draftRows',changes.map(row=>{
+      if (row.kind==='department') {
+        const from = row.created ? t('draftNew') : row.fromParent || t('draftRoot')
+        return `<div class="flex"><strong>${esc(row.name)}</strong>
+          ${change('draftParent',from,row.toParent || t('draftRoot'))}<small>${esc(row.reason)}</small></div>`
+      }
       const from = teams.get(bots.get(row.id).team)
       const to = teams.get(row.team) || row.teamLabel || row.team
       const manager = parents.has(row.id) ? reportName(parents.get(row.id)) : t('unassigned')
-      const change = (label,a,b) => `<span class="change">${esc(t(label))} · ${esc(a)} → ${esc(b)}</span>`
-      return `<label><input type="checkbox" value="${esc(row.id)}" data-key="${esc(row.id)}">
+      const details = `
         <span class="flex"><strong>${esc(reportName(row.id))}</strong>
         ${row.team ? change('draftTeam',from,to) : ''}
         ${Object.hasOwn(row,'parent') ? change('reportsTo',manager,reportName(row.parent)) : ''}
-        <small>${esc(row.reason)} · ${esc(t('draftSignals',{count:row.signals}))}</small></span></label>`
+        <small>${esc(row.reason)}${text ? '' : ' · '+esc(t('draftSignals',{count:row.signals}))}</small></span>`
+      return text ? `<div>${details}</div>` :
+        `<label><input type="checkbox" value="${esc(row.id)}" data-key="${esc(row.id)}">${details}</label>`
     }).join(''))
     for (const box of rows.querySelectorAll('input')) {
       box.disabled = blocked
@@ -69,16 +114,24 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     all.disabled = blocked
     all.checked = selected.size===changes.length
     all.indeterminate = !!selected.size && !all.checked
-    $('draftApply').textContent = t('draftApply',{count:selected.size})
-    $('draftApply').disabled = blocked || !selected.size
+    $('draftApply').textContent = text ? t('draftApplyAll',{count:changes.length}) : t('draftApply',{count:selected.size})
+    $('draftApply').disabled = blocked || !selected.size || text && !all.checked
   }
 
-  async function run(op) {
+  async function run(op,revise=false) {
     if (busy) return
     const input = {op}
-    if (op==='start') input.botId = chosen
+    const draft = context().data.organizationDraft
+    if (op==='start') {
+      if ($('draftStart').disabled) return
+      input.botId = chosen
+      if (guided(mode.value)) Object.assign(input,{mode:mode.value,description:description.value.trim()})
+    }
     if (op==='apply' || op==='discard') input.draftId = currentId
-    if (op==='apply') input.ids = [...selected]
+    if (op==='apply') {
+      if ($('draftApply').disabled) return
+      input.ids = [...selected]
+    }
     busy = op
     notice = ''
     render()
@@ -86,25 +139,35 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
       const result = await pulse.organizationDraft(input)
       failed = op==='start' && !result
       if (op==='apply' && !result) notice = 'draftApplied'
-      if (op==='discard' && !result) dialog.close()
+      if ((op==='apply' || op==='discard') && !result) {
+        mode.value = revise ? draft.mode : 'auto'
+        description.value = revise ? draft.description : ''
+        if (revise) chosen = draft.botId
+        else if (op==='discard' || guided(draft.mode)) dialog.close()
+      }
     } catch {
       // The chat may already exist. Offer a read, never retry a send.
       failed = true
     } finally {
       busy = ''
       render()
+      if (revise && dialog.open && !failed) description.focus()
       if (dialog.open && !dialog.contains(document.activeElement)) $('draftStatus').focus()
     }
   }
 
   $('organizationSetup').onclick = () => {
     notice = ''
+    selected.clear()
     dialog.showModal()
     render()
     if (!$('draftChoose').hidden && !picker.disabled) picker.focus()
   }
   $('draftClose').onclick = () => dialog.close()
   picker.onchange = () => { chosen = picker.value; render() }
+  mode.onchange = description.oninput = render
+  $('draftSeeTree').onclick = () => { showTree = true; render() }
+  $('draftSeeChanges').onclick = () => { showTree = false; render() }
   rows.onchange = ({target}) => {
     if (target.checked) selected.add(target.value)
     else selected.delete(target.value)
@@ -112,12 +175,13 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
   }
   all.onchange = () => {
     selected.clear()
-    if (all.checked) for (const box of rows.querySelectorAll('input')) selected.add(box.value)
+    if (all.checked) for (const row of context().data.organizationDraft.rows) selected.add(row.id)
     render()
   }
   $('draftStart').onclick = () => run('start')
   $('draftRefresh').onclick = () => run('refresh')
   $('draftDiscard').onclick = () => run('discard')
+  $('draftRevise').onclick = () => run('discard',true)
   $('draftApply').onclick = () => run('apply')
   return {render}
 }

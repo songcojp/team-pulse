@@ -497,7 +497,25 @@ try {
       if(input.op==='start') {
         assert.equal(input.botId,'02')
         starts++
-        draft={id:'draft',state:'pending',botId:input.botId}
+        draft={id:'draft'+starts,state:'pending',botId:input.botId,mode:input.mode,description:input.description}
+      } else if(input.op==='discard') {
+        assert.equal(input.draftId,draft.id)
+        draft=null
+      } else if(input.op==='refresh' && draft.mode==='departments') {
+        draft={...draft,state:'ready',rows:[
+          {kind:'department',id:'dept1',name:'Mobile <Lab>',created:true,fromParent:null,toParent:'Engineering',reason:'A new team'},
+          {id:'10',team:'new',teamLabel:'Mobile <Lab>',reason:'Mobile project'}
+        ],preview:[
+          {kind:'department',name:'Engineering',depth:0},
+          {kind:'department',name:'Mobile <Lab>',depth:1,changed:true},
+          {kind:'bot',name:'10 Cloudleaf Mobile',depth:2,changed:true},
+          {kind:'unassigned',name:'',depth:0}
+        ]}
+      } else if(input.op==='refresh' && draft.mode==='reporting') {
+        draft={...draft,state:'ready',rows:[{id:'10',parent:'02',reason:'Delivery planning'}],preview:[
+          {kind:'owner',name:'',depth:0},{kind:'bot',name:'02 Portfolio Desk',depth:1},
+          {kind:'bot',name:'10 Cloudleaf Mobile',depth:2,changed:true}
+        ]}
       } else if(input.op==='refresh') draft={...draft,state:'ready',rows:[
         {id:'41',parent:'02',signals:4,reason:'Reporting correspondence'},
         {id:'40',parent:'02',signals:0,reason:'Coordination role'}
@@ -505,6 +523,7 @@ try {
       else if(input.op==='apply') {
         assert.equal(input.draftId,draft.id)
         applied=input.ids
+        if(draft.mode)prefs.chartView=draft.mode
         draft=null
       } else throw Error('Unexpected draft operation')
       return draft
@@ -604,6 +623,41 @@ try {
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   assert.deepEqual(errors,[])
+  await click('#organizationSetup')
+  await select('#draftBot','02')
+  await select('#draftMode','reporting')
+  await page.fill('#draftDescription','   ')
+  assert.ok(await page.locator('#draftStart').isDisabled())
+  await page.fill('#draftDescription','  10 reports to 02.  ')
+  await page.locator('#draftDialog').screenshot({path:'artifacts/text-input-'+width+'.png'})
+  await click('#draftStart')
+  await click('#draftRefresh')
+  await page.locator('#draftTree').waitFor()
+  assert.equal(draft.description,'10 reports to 02.')
+  assert.equal(draft.mode,'reporting')
+  assert.ok(await page.locator('#draftApply').isDisabled())
+  await click('#draftRevise')
+  await page.locator('#draftDescription').waitFor()
+  assert.equal(await page.inputValue('#draftDescription'),'10 reports to 02.')
+  assert.equal(await page.inputValue('#draftBot'),'02')
+  assert.equal(draft,null)
+  await select('#draftMode','departments')
+  await page.fill('#draftDescription','Create Mobile <Lab> under Engineering and move 10 there.')
+  await click('#draftStart')
+  await click('#draftRefresh')
+  await page.locator('#draftTree li.changed').first().waitFor()
+  assert.equal(await page.locator('#draftTree li.changed').count(),2)
+  assert.equal(await page.locator('#draftTree lab').count(),0)
+  assert.ok(await page.locator('#draftApply').isDisabled())
+  await page.locator('#draftDialog').screenshot({path:'artifacts/text-preview-'+width+'.png'})
+  await click('#draftSeeChanges')
+  assert.equal(await page.locator('#draftRows input').count(),0)
+  assert.match(await page.locator('#draftRows').textContent(),/Mobile <Lab>/)
+  assert.ok(await page.locator('#draftDialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await page.locator('#draftAll').check()
+  await click('#draftApply')
+  await page.locator('#draftDialog').waitFor({state:'hidden'})
+  assert.deepEqual(applied,['dept1','10'])
   // Synthetic reporting groups never add people, change managers or receive events.
   const profile=readFiles('examples/demo')
   const parents={'00':null,'01':'00','02':'00','03':'00','04':'03','05':'00'}

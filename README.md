@@ -12,12 +12,15 @@ All screenshots use a fictional roster, simulated tasks and sample messages. The
 
 - **Departments and reporting lines.** Group Bots by function or see who reports to whom. Open any Bot to see its responsibilities, status and work.
 - **Visual organization setup.** Start with the local roster, place unassigned Bots under the Owner, then drag a Bot onto its manager. You can also choose a member and manager from dropdowns.
+- **Describe a chart.** Ask a Bot to propose reporting lines or nested departments. Review the tree and changes before applying them.
 - **Live event trails.** Follow dispatches, collaboration and messages along color-coded paths. Preview the animation on demand. Reduced-motion settings show static paths.
 - **Dispatch and review.** Turn goals into assignments with dependencies, track items and subtasks, and accept reports or send them back for revision.
 
 | Reporting lines | Edit reporting lines |
 | --- | --- |
 | ![Reporting chart with manager-to-member lines and role responsibilities](docs/reporting.png) | ![Reporting chart in edit mode with member and manager controls](docs/reporting-edit.png) |
+| **Describe the structure** | **Preview the proposal** |
+| ![Department instructions](docs/describe-en.png) | ![New departments and membership changes](docs/preview-en.png) |
 | **Live event trails** | **Owner command center** |
 | ![Color-coded dispatch, collaboration and message paths](docs/flow.png) | ![Assignment plan and review status](docs/command.png) |
 | **Assign a task** | **Bot collaboration history** |
@@ -58,7 +61,15 @@ On first use, local bots appear in **Ungrouped**. No naming convention is requir
 
 In **Reporting lines**, open the editor and initialize the chart to place unassigned Bots directly under the Owner. Existing reporting lines stay in place. Drag a member onto its new manager or use the dropdowns, then switch back to Departments to see the same team memberships. Reporting edits and the selected view are saved in local plugin storage.
 
-Use **Agent-assisted setup** to ask a local Bot for a draft. Pulse sends the roster, responsibilities, existing organization and directional dispatch and collaboration counts from the last 30 days to a new chat. Review the suggestions and apply the rows you select. The draft fills missing memberships and reporting lines. Approved changes are saved locally and can be adjusted from the chart or member details.
+Open **Agent setup**, select an active Bot and choose a method.
+
+- **Describe reporting lines** — “01 reports to the owner. 02 and 03 report to 01.” This changes managers only.
+- **Describe departments** — “Create Experience under Product Engineering. Move Editorial under Experience and assign 02 to Editorial.” This can create and reparent departments or move members.
+- **Suggest from activity** fills gaps using roles and directional work totals from the last 30 days. Select individual suggestions to keep.
+
+Text requests send up to 4,000 characters, member names, titles and current structure to a new Orca chat. Check the chart and changes, then confirm the batch or revise the description. Only confirmation updates the local chart. The linked profile stays unchanged.
+
+The [organization schema](schemas/organization.schema.json) and [text proposal schema](schemas/organization-proposal.schema.json) use JSON Schema 2020-12. Pulse also checks references, cycles, depth and stale proposals.
 
 **Optional team profile** · From the extracted package or source checkout, use Node.js 24. Keep the profile outside the plugin and any public repository. The [fictional example](examples/demo) is never linked automatically.
 
