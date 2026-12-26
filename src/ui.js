@@ -5,7 +5,6 @@
   const all = selector => [...document.querySelectorAll(selector)]
   const pulse = window.pulse
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
-  const wide = matchMedia('(min-width: 900px)')
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
   })[c])
@@ -182,6 +181,8 @@
     const key = failure || (data.error ? 'offline' : data.profile==='invalid' ? 'invalidProfile' : data.partial ? 'partial' : '')
     $('warning').hidden = !key
     $('warning').firstElementChild.textContent = key ? t(key) : ''
+    $('detailWarning').hidden = !key
+    $('detailWarning').textContent = key ? t(key) : ''
     $('sync').classList.toggle('ok',received && !key)
     $('sync').classList.toggle('problem',!!key)
     $('sync').textContent = key ? t('syncError') : received ? time(data.at) || t('synced') : t('connecting')
@@ -533,8 +534,8 @@
       node.dataset.state = s
       node.setAttribute('aria-pressed',String(b.id === (reporting.editing ? reporting.member : selected)))
       node.setAttribute('aria-controls',reporting.editing ? 'reportEditor' : 'detail')
-      if (reporting.editing) node.removeAttribute('aria-expanded')
-      else node.setAttribute('aria-expanded',String(b.id === selected))
+      if (reporting.editing) node.removeAttribute('aria-haspopup')
+      else node.setAttribute('aria-haspopup','dialog')
       node.setAttribute('aria-label',label)
       node.title = label
       const badge = code(b)
@@ -817,6 +818,7 @@
     e.preventDefault()
   })
   viewport.addEventListener('focusin',e => {
+    if (selected) return // Native dialog focus restoration should not pan the chart.
     if (e.target.matches('.orgOwner:focus-visible')) {
       const p = e.target.box
       const top = graph.y+p.y*graph.scale
@@ -893,7 +895,7 @@
       <summary data-key="member-${id}"><span class="flex">${esc(b.name || t('unknownMember'))}</span>${botStatus(b)}</summary>
       <small>${esc(teams.get(b.team))}</small>
       <div class="info">${esc(b.specialty)}<div class="quiet">${esc([b.agent,b.model].filter(Boolean).join(' · ') || t('noModel'))}</div></div>
-      <button class="link" data-bot="${id}" data-key="details-${id}">${t('memberDetails')}</button>
+      <button class="link" data-bot="${id}" data-key="details-${id}" aria-haspopup="dialog" aria-controls="detail">${t('memberDetails')}</button>
       <button class="link" data-chat="${id}">${t('chat')}</button>
     </details>`
   }
@@ -1016,13 +1018,15 @@
     }
   }
 
+  const detail = $('detail')
   function renderDetail() {
     const b = bots.get(selected)
-    $('detail').hidden = !b
-    $('workspace').classList.toggle('inspecting',!!b)
     if (!b) return
     renderActions()
-    $('detailName').textContent = b.name || t('unknownMember')
+    $('detailName').title = $('detailName').textContent = b.name || t('unknownMember')
+    $('detailBadge').textContent = code(b)
+    $('detailBadge').style.setProperty('--c',teamColors.get(b.team))
+    $('detailBadge').style.setProperty('--s',`var(--${activity(b)})`)
     renderInto('profileMeta',`${botStatus(b)}<span class="flex">${esc(teams.get(b.team))}</span>`)
     $('specialty').textContent = b.specialty || ''
     $('specialty').hidden = !b.specialty
@@ -1048,42 +1052,45 @@
   }
 
   function openDetail(id,source) {
-    if (!bots.has(id)) return
-    if (folded()) {
-      peekChart = true
-      renderOrgControls()
-    }
-    if (selected === id && source.classList.contains('node')) return closeDetail()
-    if (selected !== id) resetDetail()
+    if (!bots.has(id) || detail.open) return
     selected = id
     returnFocus = source
     renderDetail()
     renderMap()
-    scheduleLayout()
-    requestAnimationFrame(() => {
-      if (selected !== id || folded()) return
-      revealNode(id)
-      $('detail').focus({preventScroll:true})
-      if (!wide.matches || source.closest('#list')) {
-        $('detail').scrollIntoView({block:'start',behavior:reduce.matches ? 'instant' : 'smooth'})
-      }
-    })
+    const root = document.documentElement
+    root.style.setProperty('--scrollbar-gap',window.innerWidth-root.clientWidth+'px')
+    detail.showModal()
+    detail.scrollTop = 0
   }
 
-  function closeDetail(restore = true) {
-    const id = selected
+  function dismissDetail() {
+    detail.close()
+    document.documentElement.style.removeProperty('--scrollbar-gap')
+    const trigger = returnFocus?.isConnected ? returnFocus :
+      all('[data-key]').find(el=>el.dataset.key===returnFocus?.dataset.key)
+    if (bots.has(selected) && trigger?.getClientRects().length) trigger.focus({preventScroll:true})
+    else $('chartToggle').focus({preventScroll:true})
+    returnFocus = null
     selected = ''
     resetDetail()
-    renderDetail()
+  }
+
+  function closeDetail() {
+    dismissDetail()
     renderMap()
-    scheduleLayout()
-    if (restore) {
-      const target = returnFocus?.isConnected ? returnFocus : graph.nodes.get(id)
-      target?.focus({preventScroll:true})
-      if (target?.classList.contains('node')) revealNode(id)
-      target?.scrollIntoView({block:'nearest',behavior:reduce.matches ? 'instant' : 'smooth'})
-    }
-    returnFocus = null
+  }
+
+  // Require both ends of a click on the backdrop, never a drag from inside.
+  const onBackdrop = event => {
+    if (event.target!==detail) return false
+    const box = detail.getBoundingClientRect()
+    return event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom
+  }
+  let backdrop = false
+  detail.onpointerdown = event => { backdrop = onBackdrop(event) }
+  detail.onclick = event => {
+    if (backdrop && onBackdrop(event)) closeDetail()
+    backdrop = false
   }
 
   async function confirmBinding() {
@@ -1158,9 +1165,7 @@
       orgPrefs.ownerName = typeof data.ownerName === 'string' ? data.ownerName.trim().slice(0,40) : ''
     }
     if (!preferences.has('chartCollapsed')) {
-      const nextClosed = data.chartCollapsed === true
-      if (nextClosed !== orgPrefs.chartCollapsed) peekChart = false
-      orgPrefs.chartCollapsed = nextClosed
+      orgPrefs.chartCollapsed = data.chartCollapsed === true
     }
     if (!preferences.has('language') && validLanguage(data.language)) {
       language = data.language
@@ -1179,11 +1184,7 @@
     if (!showCompleted && state === 'done') state = ''
     if (chooseLocale() !== locale) localize()
     indexData()
-    if (selected && !bots.has(selected)) {
-      selected = ''
-      returnFocus = null
-      resetDetail()
-    }
+    if (selected && !bots.has(selected)) dismissDetail()
     if (reliable) syncRoster()
     if (team && !teams.has(team)) team = ''
     if (botFilter && !bots.has(botFilter)) botFilter = ''
@@ -1280,7 +1281,7 @@
     } finally {
       busy.delete(key)
       render()
-      if (failure) $('warning').scrollIntoView({block:'nearest'})
+      if (failure) (detail.open ? $('detailWarning') : $('warning')).scrollIntoView({block:'nearest'})
     }
   }
 
@@ -1341,7 +1342,7 @@
   document.addEventListener('keydown',e => {
     if (e.key !== 'Escape') return
     if (e.isComposing) return
-    if ($('draftDialog').open) return
+    if ($('draftDialog').open || detail.open) return
     if (!$('commandCenter').hidden && $('commandCenter').contains(e.target)) {
       if (!$('ownerEditor').hidden) editOwner(false)
       else commands.show(false)
@@ -1361,11 +1362,16 @@
       if (!preferences.has('ownerName')) editOwner(false)
       return
     }
-    if (composeKind && $('botActions').contains(e.target)) {
+  })
+
+  detail.oncancel = e => {
+    e.preventDefault()
+    const focus = document.activeElement
+    if (composeKind && $('botActions').contains(focus)) {
       if (!sending.has(selected)) closeComposer()
       return
     }
-    if (records && (e.target === $('collabToggle') || $('collabPanel').contains(e.target))) {
+    if (records && (focus === $('collabToggle') || $('collabPanel').contains(focus))) {
       records = null
       renderRecords()
       $('collabToggle').focus()
@@ -1376,8 +1382,8 @@
       bindingResult = ''
       renderDetail()
       $('preset').focus({preventScroll:true})
-    } else if (selected && e.target !== $('search')) closeDetail()
-  })
+    } else closeDetail()
+  }
 
   document.addEventListener('click',e => {
     const button = e.target.closest('button')
@@ -1411,6 +1417,7 @@
       case 'botChats':
         resetFilters()
         botFilter = selected
+        dismissDetail()
         view = 'tasks'
         render()
         return showList()
@@ -1528,7 +1535,7 @@
     composeKind = ''
     renderActions()
     if (!trigger.disabled) trigger.focus()
-    else $('detail').focus({preventScroll:true})
+    else $('closeDetail').focus({preventScroll:true})
   }
 
   for (const el of actionButtons) el.onclick = () => {
@@ -1565,7 +1572,7 @@
     } finally {
       sending.delete(id)
       if (selected === id) renderActions()
-      if (selected !== id || composeKind !== kind || folded()) {
+      if (selected !== id || composeKind !== kind) {
         $('announcement').textContent = [b.name,t(d.result)].join(' · ')
       }
     }
@@ -1749,8 +1756,7 @@
   }
   $('applyReporting').onclick = () => changeReporting('move',reporting.member,pendingChanges())
   $('initializeReporting').onclick = () => changeReporting('initialize')
-  let peekChart = false
-  const folded = () => orgPrefs.chartCollapsed && !peekChart
+  const folded = () => orgPrefs.chartCollapsed
   const ownerInput = $('ownerInput')
 
   function renderOrgControls() {
@@ -1803,7 +1809,6 @@
 
   $('chartToggle').onclick = () => {
     const next = !folded()
-    peekChart = false
     if (next) $('ownerEditor').hidden = true
     void saveOrg('chartCollapsed',next)
   }

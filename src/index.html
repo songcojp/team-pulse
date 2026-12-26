@@ -262,16 +262,26 @@ details[open]>summary:after{transform:rotate(90deg)}
 .eventRow time{color:var(--sub);font-size:11px}
 .eventRow .key{color:var(--k)}
 .eventRow b{color:var(--k)}
-#detail{background:var(--tile);border:1px solid var(--rule,#2b394b);border-radius:14px;overflow:auto;scrollbar-width:thin}
-.detailTop{
-  position:sticky;top:0;z-index:3;padding:11px 13px;background:var(--alternate,#172131);
-  border-bottom:1px solid var(--line);border-radius:14px 14px 0 0
+:root:has(#detail[open]){overflow:hidden;padding-inline-end:var(--scrollbar-gap,0px)}
+#detail{
+  width:min(548px,100% - 24px);max-width:none;max-height:calc(100dvh - 32px);padding:0;
+  background:var(--tile);color:var(--text);border:1px solid var(--accent-border,#38596a);border-radius:16px;
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding-top:86px;
+  box-shadow:0 20px 70px var(--modal-shadow,#0009)
 }
-.detailTop h2{font-size:15px}
-#profile,#binding,.detailSection{padding:13px 15px;border-bottom:1px solid var(--line)}
+#detail::backdrop{background:var(--veil,#030810ba)}
+.detailTop{
+  position:sticky;top:0;z-index:3;gap:12px;padding:16px 18px;background:var(--alternate,#172131);
+  border-bottom:1px solid var(--line)
+}
+#detailBadge{width:40px;height:40px;flex:none;font-size:16px}
+.detailTop h2{font-size:17px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#closeDetail{width:36px;min-height:36px;background:var(--card,#101a28);border:1px solid var(--line)}
+#detailWarning{margin:12px 16px 0}
+#binding,.detailSection{padding:16px 18px;border-bottom:1px solid var(--line)}
 .detailSection:last-child{border:0}
-#profile .meta{padding:0 0 7px}
-#specialty{white-space:pre-wrap;color:var(--secondary-text,#cad7e8);font-size:12px;margin-bottom:8px}
+#profile .meta{padding:3px 0 0}
+#specialty{white-space:pre-wrap;color:var(--secondary-text,#cad7e8);font-size:13px;margin-bottom:12px}
 .field{display:grid;gap:5px;min-width:0;font-size:12px;color:var(--sub)}
 .field select{width:100%;font-size:13px}
 #currentBinding{font-size:12px;color:var(--secondary-text,#c8d9ef);margin:5px 0 9px;overflow-wrap:anywhere}
@@ -329,8 +339,6 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 .empty strong{display:block;color:var(--heading,#e0e8f4);font-size:14px;margin-bottom:4px}
 .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 @media(min-width:900px){
-  #workspace.inspecting{grid-template-columns:minmax(0,1fr) clamp(305px,27vw,390px)}
-  #detail{max-height:calc(100vh - 35px);position:sticky;top:15px}
   #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;align-items:start}
   #feed{margin-top:24px}
   body.board #viewport{height:clamp(570px,calc(100vh - 285px),960px)}
@@ -366,9 +374,14 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   .eventRow .flex{flex-basis:60%}
   #feed{margin-top:16px}
   nav{gap:12px}
-  #detail{scroll-margin-top:8px}
-  .detailTop{position:static}
-  #profile,#binding,.detailSection{padding:12px}
+  .detailTop,#binding,.detailSection{padding:12px}
+  .detailTop{gap:8px}
+  .detailTop h2{font-size:15px}
+  #detailBadge{width:32px;height:32px;font-size:13px}
+  #profileMeta .flex{flex-basis:100%}
+  #detail .detailSection>.row{flex-wrap:wrap}
+  #detail .actionRow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #detail .actionRow button{white-space:normal;padding:4px 6px}
 }
 @media(max-width:399px){
   header{gap:4px}
@@ -449,8 +462,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 #workspace.folded{grid-template-columns:minmax(0,1fr)}
 #workspace.folded #chart>:not(.title),
 #workspace.folded .title>:not(.chartSummary,#chartToggle),
-#workspace.folded #total,
-#workspace.folded #detail{display:none}
+#workspace.folded #total{display:none}
 #workspace.folded #chart .title{padding:5px 12px}
 #workspace.folded+#feed{margin-top:12px}
 #chart #directory{margin-left:0}
@@ -491,8 +503,16 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   .actionRow button,#composer button,#ownerEditor button{min-height:40px}
   #composer input,#composer textarea,#ownerInput{font-size:16px}
 }
-#commandToggle{gap:7px}
-#commandToggle[aria-expanded=true]{border-color:var(--mint)}
+#commandToggle{
+  order:2;min-height:40px;padding:0 17px;gap:9px;font-size:14px;font-weight:700;
+  color:var(--on-accent,#082e30);background:var(--mint);border:1px solid var(--mint);
+  box-shadow:0 3px 16px var(--glow,#65efd024)
+}
+#commandToggle:hover,#commandToggle[aria-expanded=true]{box-shadow:0 0 0 3px var(--glow,#65efd040)}
+#commandCount{background:var(--on-accent,#082e30);color:var(--mint);border-radius:10px;min-width:20px;padding:0 5px;font:700 12px/20px Consolas,monospace}
+@media(max-width:899px){
+  #commandToggle{order:0;width:100%;min-height:42px;margin:3px 0}
+}
 #commandCenter{margin:12px 0 18px;padding:clamp(10px,1.4vw,22px);border:1px solid var(--accent-border,#33525b);border-radius:14px;background:linear-gradient(135deg,var(--panel,#12252d),var(--panel,#101823) 55%);scroll-margin-top:8px}
 #commandCenter .row{flex-wrap:wrap}
 #commandCenter h2{font-size:18px}
@@ -656,8 +676,11 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
     <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="var(--mint)" stroke-linecap="round" stroke-width="3" aria-hidden="true"><path d="M2 17h4l4-10 6 19 5-22 4 13h5"/></svg>
     <h1>Team <span>Pulse</span></h1>
   </div>
-  <button id="commandToggle" class="primary" aria-controls="commandCenter" aria-expanded="false"></button>
   <span id="sync" class="end mono" role="status"></span>
+  <button id="commandToggle" class="primary" aria-controls="commandCenter" aria-expanded="false">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M15.5 8.5l-2 5-5 2 2-5Z"/></svg>
+    <span id="commandLabel" data-i18n="commandShort"></span><span id="commandCount" hidden></span>
+  </button>
   <button id="refresh" class="secondary" data-label="refreshBoard">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M21 10A9 9 0 0 0 4 8m-1 6a9 9 0 0 0 17 2"/></svg>
     <span data-i18n="refreshBots"></span>
@@ -742,7 +765,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         </select>
         <button id="editReporting" type="button" aria-controls="reportEditor" aria-pressed="false"></button>
         <button id="directory" class="link end" data-i18n="directory"></button>
-        <button type="button" id="chartToggle" class="secondary" aria-expanded="true" aria-controls="viewport graphBar traffic detail"></button>
+        <button type="button" id="chartToggle" class="secondary" aria-expanded="true" aria-controls="viewport graphBar traffic"></button>
       </div>
 
       <dialog id="draftDialog" aria-labelledby="draftTitle" aria-describedby="draftStatus">
@@ -824,14 +847,20 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         <div id="eventList"></div>
       </details>
     </section>
-    <aside id="detail" aria-labelledby="detailName" tabindex="-1" hidden>
+    <dialog id="detail" aria-labelledby="detailName">
       <div class="row detailTop">
-        <h2 id="detailName" class="flex"></h2>
-        <button id="closeDetail" data-clear class="icon" data-label="closeDetail">
+        <span id="detailBadge" class="disc" aria-hidden="true"></span>
+        <div id="profile" class="flex">
+          <h2 id="detailName"></h2>
+          <div id="profileMeta" class="meta"></div>
+        </div>
+        <button id="closeDetail" autofocus class="icon" data-label="closeDetail">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
         </button>
       </div>
+      <p id="detailWarning" class="warn" role="alert" hidden></p>
       <section id="botActions" class="detailSection">
+        <p id="specialty" hidden></p>
         <div class="actionRow">
           <button class="primary" id="homeChat" type="button" data-i18n="chat"></button>
           <button type="button" class="secondary" id="assignBot" data-compose="dispatch" data-i18n="assign" aria-controls="composer" aria-expanded="false"></button>
@@ -865,10 +894,6 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
           <div id="collabList"></div>
         </div>
       </section>
-      <div id="profile">
-        <div id="profileMeta" class="meta"></div>
-        <p id="specialty"></p>
-      </div>
       <section id="binding" aria-labelledby="bindingTitle">
         <h3 id="bindingTitle" data-i18n="binding"></h3>
         <p id="currentBinding"></p>
@@ -897,7 +922,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         <p class="quiet" data-i18n="historyHelp"></p>
         <div id="historyList" hidden></div>
       </section>
-    </aside>
+    </dialog>
   </div>
   <section id="feed" aria-labelledby="scope">
     <div id="feedHeading">

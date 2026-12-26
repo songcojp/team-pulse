@@ -10,7 +10,7 @@ All screenshots use a fictional roster, simulated tasks and sample messages. The
 
 ## Main features
 
-- **Organization chart.** Follow reporting lines and team groups. Filter by department or open a Bot to see its responsibilities, status and work.
+- **Organization chart.** Follow reporting lines and team groups. Filter by department or click a Bot to see its responsibilities, status and work in a dialog. Close it to return to the same spot on the chart. In edit mode, clicking a Bot selects it for changes.
 - **Edit structure.** Initialize unassigned Bots, drag a member to its manager or change its department and manager together.
 - **Agent setup.** Describe both kinds of changes in one request or leave the description blank for activity-based suggestions. Review the result before applying it.
 - **Live event trails.** Follow dispatches, collaboration and messages along color-coded paths. A warning icon pulses on blocked tasks and their Bots, even when other work continues. Preview the animation on demand. Reduced-motion settings show static paths.
@@ -51,7 +51,7 @@ The plugin ID stays `pulse`. New dashboards use `.teampulse`. Existing `.orcapul
 - **Choose a conversation.** Open chat focuses the bot’s Home chat. A history entry opens its own chat. Message sends to Home. Assign task starts a separate handoff. Either send can start real agent work.
 - **Expand tasks.** Choose **Expand all** or **Collapse all** above the task list. New tasks follow the saved setting. Click a title to toggle one task and open its chat from the details. Linked subtasks can open their parent item’s chat.
 - **Follow the work.** Items, dispatched subtasks and chats have separate records. A lead can have a quiet Home chat and active workers elsewhere. The dashboard keeps open items and recent activity, with separate item and subtask filters. Completed work normally remains visible for 24 hours.
-- **Review a goal.** Select the owner or **Command**, enter one objective per line and choose **Build plan**. Local rules suggest recipients without sending anything. Review up to 12 steps, edit assignments, set priority and a deadline, and choose dependencies. Dispatch starts the independent steps. Accepting a prerequisite automatically sends the next eligible task with report excerpts.
+- **Review a goal.** Open **Command** at the top right, or below the title in a narrow sidebar. You can also click the owner. Enter one objective per line and choose **Build plan**. Local rules suggest recipients without sending anything. Review up to 12 steps, edit assignments, set priority and a deadline, and choose dependencies. Dispatch starts the independent steps. Accepting a prerequisite automatically sends the next eligible task with report excerpts.
 
 ### What counts as completed?
 

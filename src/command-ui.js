@@ -62,7 +62,10 @@ export function commandUI({$,esc,t,pulse,act,editOwner,context}){
   function render(){
     const {data,locale}=context(),all=data.missions||[],live=all.filter(m=>!m.closed)
     const pending=live.flatMap(m=>m.steps).filter(s=>s.state==='review').length
-    $('commandToggle').textContent=t('commandShort')+(pending?' · '+pending:live.length?' · '+live.length:'')
+    const count=pending || live.length
+    $('commandCount').hidden=!count
+    $('commandCount').textContent=count ? String(count) : ''
+    $('commandToggle').title=t('command')+(pending ? ' · '+t('pendingReviews')+' '+pending : '')
     $('commandToggle').setAttribute('aria-expanded',String(!panel.hidden))
     document.querySelector('.orgOwner')?.setAttribute('aria-expanded',String(!panel.hidden))
     if(panel.hidden)return

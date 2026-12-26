@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "pulse",
   "name": "Team Pulse",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Owner command center, Bot organization, items and subtasks · 目标派工、汇报验收、组织架构与任务追踪",
   "engines": {
     "orca": ">=1.4.323"
@@ -87,12 +87,12 @@
     },
     {
       "path": "docs/assign.png",
-      "alt": "选中 Bot 后，详情面板显示接收人和任务输入框",
+      "alt": "选中 Bot 后，详情弹窗显示接收人和任务输入框",
       "caption": "给选中的 Bot 派工或发消息"
     },
     {
       "path": "docs/preview.png",
-      "alt": "Bot 详情面板按时间列出与其他成员的协作记录",
+      "alt": "Bot 详情弹窗按时间列出与其他成员的协作记录",
       "caption": "查看 Bot 之间的协作记录"
     }
   ]
