@@ -1,5 +1,5 @@
 import {validLanguage} from './languages.mjs'
-export const themes=['classic','paper','sage','dusk']
+export const themes=['classic','paper','sage','dusk','dark','light','dark-bright','light-bright']
 export const validTheme=value=>themes.includes(value)
 export function teamFor(name,roles=[]) {
   return roles.find(role=>role.name===name)?.team || 'other'

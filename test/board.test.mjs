@@ -76,7 +76,8 @@ test('theme applies across restarts without overwriting other settings or a link
   const linked=setup(undefined,profile)
   assert.equal((await linked.run('read')).theme,'paper')
   await linked.run('settings',{tasksExpanded:true,language:'ja'})
-  for(const theme of ['sage','dusk','classic','paper']){
+  for(const theme of ['sage','dusk','dark','light','dark-bright','light-bright','classic','paper']){
+    assert.equal(validate({...data,preferences:{...data.preferences,theme}}).defaults.theme,theme)
     await linked.run('settings',{theme})
     linked.reset()
     const board=await linked.run('read')
@@ -86,7 +87,7 @@ test('theme applies across restarts without overwriting other settings or a link
     assert.equal(board.language,'ja')
     assert.equal(profile.defaults.theme,'paper')
   }
-  for(const theme of ['dark','constructor',null,{},['paper'],true]){
+  for(const theme of ['bright','constructor',null,{},['paper'],true]){
     await assert.rejects(linked.run('settings',{language:'en',theme}))
   }
   const after=await linked.run('read')

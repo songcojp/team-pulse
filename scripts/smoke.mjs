@@ -58,10 +58,13 @@ async function checkReadingContrast(page,theme){
         .map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
         .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],.05)
     }
-    return ['bg','tile'].flatMap(bg=>['text','sub','working','waiting','blocked','done','idle','paused'].map(fg=>{
+    const pairs=['bg','tile'].flatMap(bg=>['text','sub','working','waiting','blocked','done','idle','paused'].map(fg=>[fg,bg]))
+    pairs.push(['text','field'],['mint','tile'],['on-accent','mint'],['sub','canvas'])
+    for(let i=1;i<=6;i++)pairs.push(['team-'+i,'tile'])
+    return pairs.map(([fg,bg])=>{
       const ratio=luminance(fg)/luminance(bg)
       return [fg,bg,Math.max(ratio,1/ratio)]
-    }))
+    })
   })
   for(const [fg,bg,ratio] of ratios)assert.ok(ratio>=4.5,[theme,fg,bg,ratio].join(' '))
 }
@@ -291,7 +294,7 @@ try {
     await page.evaluate(()=>{window.rejectSettings=true})
     await select('#theme','paper')
     await page.waitForSelector('#warning')
-    await checkTheme('dusk')
+    await checkTheme(themes.at(-1))
     await page.evaluate(()=>{window.rejectSettings=false;window.board.theme='sage';return window.pulse.refresh()})
     await checkTheme('sage')
     await select('#theme','classic')
