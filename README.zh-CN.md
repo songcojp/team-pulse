@@ -73,6 +73,7 @@ node scripts/profile.mjs status
 ```
 
 - `organization.json` 将固定岗位 ID 映射到 Bot 完整名称和部门。部门可用 `parent` 指定上级，名称支持字符串或含英文回退的多语言对象。岗位可用 `reportsTo` 指定直属上级的岗位 ID，填 `null` 表示直接向 Owner 汇报，省略则待分配。看板编辑以本机配置为准。
+- 同一文件中，岗位可用 `title` 设置汇报图显示名。用 `units` 数组分组，例如 `{"id":"studio","name":"设计中心","parent":"lead","members":["artist"]}` 将设计师放在负责人下的设计中心。上级也可填另一分组的 ID，成员的 `reportsTo` 需指向该分支最近的上级岗位。仅标注信息来源时设为 `"kind":"source"`，省略成员。这些节点不会新增 Bot、连接账号或接收任务。
 - `projects.json` 按顺序匹配项目、业务和专长关键词，对应 `project`、`service` 和 `specialty`。可指定兜底协调人 `coordinator`、最终汇报人 `reporter` 和改版的两位前置负责人 `redesign`。任务开头可用岗位 ID 加冒号直接指定。
 - `routing.json` 定义模型和各岗位可选项。示例为 `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`。请替换成本机可用值，`effort` 可省略。未授权或空列表会禁用切换。
 - `preferences.json` 提供 `ownerName`、`language`、`showCompleted`、`chartCollapsed` 和 `chartView`（`departments` 或 `reporting`）的默认值。已有本地偏好优先。

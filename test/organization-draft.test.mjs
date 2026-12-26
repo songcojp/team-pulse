@@ -85,3 +85,18 @@ test('an unconfirmed send stays recoverable and only its dedicated Bot chat supp
   assert.deepEqual(prefs.reporting,{[ids[0]]:ids[1]})
   assert.equal(sendCount,1)
 })
+
+test('a project handoff cannot displace a shared role, even when its manager is absent',()=>{
+  const b=board()
+  b.roles=[...roles,{id:'builder',name:'Builder',reportsTo:'coordinator'}]
+  const units=[{id:'pool',kind:'group',name:'Shared pool',parent:'coordinator',manager:'coordinator',members:['builder']},
+    {id:'source',kind:'source',name:'Private intake',parent:'coordinator',manager:'coordinator',members:[]}]
+  for(const present of [true,false]){
+    if(!present)b.bots=b.bots.filter(bot=>bot.id!==ids[1])
+    b.tree=reportingTree(b.bots,b.roles,{},units)
+    const {draft,body}=makeOrganizationDraft(b,ids[0],[{...signals[0],sender:ids[2]}],true,'test')
+    if(present)assert.match(body,/Shared pool/)
+    assert.doesNotMatch(body,/Private intake/)
+    assert.throws(()=>normalizeProposal(reply('test',[{id:'m1',parent:present?'m3':'m2',reason:'Frequent dispatches'}]),draft,b))
+  }
+})

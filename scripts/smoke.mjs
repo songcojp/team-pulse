@@ -488,10 +488,10 @@ try {
   page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push('Network request')})
   let prefs={}, rejectNext=false, draft=null, starts=0, applied
   const useDemo=width===1440
-  const reportingRoles=useDemo?demo.roles:[]
+  let reportingRoles=useDemo?demo.roles:[], units=[]
   const board={...fixture,organization:undefined,chartView:'departments',events:[]}
   await page.exposeFunction('organizationHost',(name,input)=>{
-    const organization=reportingTree(board.bots,reportingRoles,prefs.reporting)
+    const organization=reportingTree(board.bots,reportingRoles,prefs.reporting,units)
     if(name==='board.read') return {...board,organization,organizationDraft:draft,chartView:prefs.chartView||board.chartView}
     if(name==='board.organizationDraft') {
       if(input.op==='start') {
@@ -604,7 +604,63 @@ try {
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   assert.deepEqual(errors,[])
-  console.log('OK',width,'reporting view, initialization, reparent, persistence and department membership')
+  // Synthetic reporting groups never add people, change managers or receive events.
+  const profile=readFiles('examples/demo')
+  const parents={'00':null,'01':'00','02':'00','03':'00','04':'03','05':'00'}
+  for(const role of profile.organization.roles) {
+    role.reportsTo=Object.hasOwn(parents,role.id)?parents[role.id]:'02'
+    if(role.id==='02')role.title='02 Delivery Office'
+  }
+  profile.organization.units=[
+    {id:'inputs',parent:'01',kind:'source',name:'Mail / Market feed / <Archive>'},
+    {id:'studio',parent:'02',name:'Studio'},
+    {id:'projects',parent:'studio',name:'Projects',members:['10','11','12','13','14','15']},
+    {id:'creative',parent:'studio',name:'Creative',members:['20','21','22','23']},
+    {id:'shared',parent:'studio',name:'Shared services',members:['30','31','40','41']}
+  ]
+  const grouped=validate(profile)
+  reportingRoles=grouped.roles
+  units=grouped.units
+  prefs.reporting={}
+  await page.evaluate(()=>window.pulse.refresh())
+  await click('[data-chart-view="reporting"]')
+  await waitEdge('01','unit:inputs')
+  await waitEdge('02','unit:studio')
+  await waitEdge('unit:studio','unit:shared')
+  await waitEdge('unit:shared','31')
+  assert.equal(await page.locator('#map .node').count(),bots.length)
+  assert.equal(await page.locator('#map .reportUnit').count(),5)
+  assert.equal(await page.locator('[data-unit="unit:studio"] .orgCount').textContent(),'14')
+  assert.equal(await page.locator('.reportUnit.source').textContent(),'Mail / Market feed / <Archive>')
+  assert.equal(await page.locator('.reportUnit.source archive').count(),0)
+  assert.match(await bot('02').textContent(),/Delivery Office/)
+  assert.match(await bot('02').getAttribute('aria-label'),/Portfolio Desk/)
+  assert.ok(await page.evaluate(()=>{
+    const boxes=[...document.querySelectorAll('#map>*')].map(el=>el.getBoundingClientRect())
+    return !boxes.some((a,i)=>boxes.slice(i+1).some(b=>a.x<b.right && b.x<a.right && a.y<b.bottom && b.y<a.bottom))
+  }))
+  await page.locator('#viewport').screenshot({path:'artifacts/units-'+width+'.png'})
+  if(useDemo){
+    board.events=[{id:'across',from:'14',to:'31',type:'collaboration',at:Date.now()}]
+    await page.evaluate(()=>window.pulse.refresh())
+    await page.locator('#effects .event[data-from="14"][data-to="31"] .spark').first().waitFor({state:'attached'})
+    await click('#editReporting')
+    assert.equal(await page.locator('#reportParent option').count(),bots.length+1)
+    assert.ok(await page.locator('#initializeReporting').isHidden())
+    await bot('31').dragTo(bot('14'))
+    await waitEdge('14','31')
+    assert.equal(await edge('unit:shared','31').count(),0)
+    assert.equal(await page.locator('[data-unit="unit:shared"] .orgCount').textContent(),'3')
+    await select('#reportMember','31')
+    await select('#reportParent','02')
+    await click('#applyReporting')
+    await waitEdge('unit:shared','31')
+  }
+  await click('[data-chart-view="departments"]')
+  await waitEdge('owner','team:eng')
+  assert.equal(await page.locator('#map .reportUnit').count(),0)
+  assert.deepEqual(errors,[])
+  console.log('OK',width,'reporting view, initialization, reparent, persistence, departments and reporting groups')
   await page.close()
  }
 }finally{ await browser.close() }

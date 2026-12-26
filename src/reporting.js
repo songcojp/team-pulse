@@ -26,23 +26,33 @@ function partition(children, columns) {
   return groups
 }
 
-export function reportLayout(ids, parents, maxColumns) {
-  const nodes = new Map(ids.map(id => [id,{id,children:[],size:1}]))
+export function reportLayout(ids, parents, maxColumns, units = []) {
+  // These extra anchors are visual only. Keep real direct reports intact for edits.
+  const nodes = new Map(ids.map(id => [id,{id,parent:parents.get(id),children:[],size:1,count:1}]))
+  for (const unit of units) {
+    nodes.set(unit.id,{id:unit.id,parent:unit.parent,unit,children:[],size:1,count:0})
+    for (const id of unit.members) nodes.get(id).parent = unit.id
+  }
   const owner = {id:null,children:[],size:0}
   const unassigned = {id:undefined,children:[],size:0}
   for (const node of nodes.values()) {
-    const parent = parents.get(node.id)
+    const {parent} = node
     const root = parent === null ? owner : nodes.get(parent) || unassigned
     root.children.push(node)
   }
-  const pitch = 246, inset = 12, card = 218
+  const grouped = !!units.length
+  const pitch = grouped ? 220 : 246, inset = 12, card = pitch-28
+  const row = grouped ? 62 : 86, gap = grouped ? 24 : 32
   const positions = new Map(), edges = []
   const roots = unassigned.children.length ? [owner,unassigned] : [owner]
   // Iterative size calculation also supports a long chain on compact screens.
   const ordered = [...roots]
   for (const n of ordered) ordered.push(...n.children)
-  for (const n of ordered.reverse()) for (const child of n.children) n.size += child.size
-  const columns = Math.min(maxColumns,Math.max(roots.length,Math.ceil(Math.sqrt(ids.length*1.7))))
+  for (const n of ordered.reverse()) for (const child of n.children) {
+    n.size += child.size
+    if (n.unit) n.count += child.count
+  }
+  const columns = Math.min(maxColumns,Math.max(roots.length,Math.ceil(Math.sqrt(nodes.size*1.7))))
   const width = pitch*columns+2*inset
   let height = 0
 
@@ -52,23 +62,39 @@ export function reportLayout(ids, parents, maxColumns) {
     const slot = col+Math.floor((span-1)/2)
     const lane = inset+slot*pitch
     const w = root ? 190 : card-indent
-    const p = {x:root ? inset+(col+span/2)*pitch-w/2 : lane+16+indent,
-      y:top,w,h:root ? 48 : 86,col:slot,lane,count:n.children.length}
+    const centered = root && !(grouped && n.children.length===1)
+    const p = {x:centered ? inset+(col+span/2)*pitch-w/2 : lane+16+indent,
+      y:top,w,h:root ? 48 : n.unit?.kind==='group' ? 42 : row,col:slot,lane,
+      count:n.unit ? n.count : n.children.length,unit:n.unit}
     positions.set(n.id,p)
     const bottom = top+p.h
     let end = bottom
     if (!n.children.length) return bottom
+    // A single continuing division can use the entire row below its peers.
+    // Only reclaim columns when neither preceding tier has stacked siblings.
+    if (n.room) {
+      col = n.room.col
+      span = n.room.span
+    }
+    if (grouped && span >= n.children.length && n.children.length>1 &&
+        n.children.every(c => !c.unit && c.children.length<=1)) {
+      const branches = n.children.map(c => c.children[0]).filter(c => c?.children.length)
+      if (branches.length===1 && branches[0].unit) {
+        branches[0].room = {col,span,below:bottom+2*(gap+row)}
+      }
+    }
+    const base = n.room ? Math.max(bottom,n.room.below) : bottom
     for (const group of partition(n.children,span)) {
       const stack = group.items.length>1
       const inline = span===1 && !root
       const offset = inline ? Math.min(indent+16,48) : stack ? 12 : 0
-      let y = bottom+(inline ? 12 : 32)
+      let y = base+(inline ? 12 : gap)
       for (const child of group.items) {
         const branchBottom = branch(child,col,group.span,y,offset)
         end = Math.max(end,branchBottom)
         const box = positions.get(child.id)
         const x = p.x+p.w/2, center = box.x+box.w/2
-        const bridge = bottom+16, middle = box.y+box.h/2
+        const bridge = base+gap/2, middle = box.y+box.h/2
         const spine = box.x-12
         const points = inline
           ? [[Math.max(p.x+4,spine),bottom],[Math.max(p.x+4,spine),bottom+6],[spine,bottom+6],[spine,middle],[box.x,middle]]

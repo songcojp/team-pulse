@@ -116,3 +116,55 @@ test('local CLI validates, links, exports, imports an independent copy and unlin
   cli('unlink')
   assert.equal(loadProfile(dir).state,'default')
 })
+
+function withUnits(){
+  const p=config()
+  Object.assign(p.organization.roles[0],{title:'Editor',reportsTo:'lead'})
+  p.organization.roles[1].reportsTo=null
+  p.organization.units=[
+    {id:'studio',name:'Studio',parent:'lead'},
+    {id:'copydesk',name:'Copy desk',parent:'studio',members:['copy']},
+    {id:'feed',kind:'source',name:'Incoming sources',parent:'lead'}
+  ]
+  return p
+}
+test('group and source nodes display only resolved lines without adding Bots or changing departments',async()=>{
+  const profile=validate(withUnits())
+  const live=await board(()=>profile)()
+  const {organization:tree}=live
+  assert.deepEqual(tree.parents,{'1':'2','2':null})
+  assert.deepEqual(tree.titles,{'1':'Editor'})
+  assert.deepEqual(tree.units.map(u=>[u.id,u.parent,u.members,u.kind]),[
+    ['unit:studio','2',[],'group'],['unit:copydesk','unit:studio',['1'],'group'],['unit:feed','2',[],'source']])
+  assert.equal(live.bots.length,2)
+  assert.equal(live.bots.find(b=>b.id==='1').team,'words')
+  const change={op:'move',id:'1',revision:tree.revision}
+  assert.throws(()=>reportingAfter({...change,parent:'unit:studio'},tree,roster))
+  const moved=reportingAfter({...change,parent:null},tree,roster)
+  const after=reportingTree(roster,profile.roles,moved,profile.units)
+  assert.deepEqual(after.units.map(u=>u.name),['Incoming sources'])
+  const reset=reportingAfter({op:'reset',id:'1',revision:after.revision},after,roster,moved)
+  assert.deepEqual(reportingTree(roster,profile.roles,reset,profile.units),tree)
+  profile.units[0].name='New studio'
+  assert.notEqual(reportingTree(roster,profile.roles,{},profile.units).revision,tree.revision)
+})
+test('unit validation rejects ambiguous parents, duplicates, cycles and conflicting managers',()=>{
+  for(const mutate of [
+    u=>u[0].parent='copydesk',u=>u[0].parent='feed',u=>u[0].parent='absent',
+    u=>u[0].members=['copy'],u=>u[1].members=['lead'],u=>u[1].members=['absent'],
+    u=>u[1].id='copy',u=>u[1].id='studio',u=>u[2].kind='manager',
+    u=>u[2].members=['copy'],u=>u[2].name='',u=>u[2].url='example'
+  ]){
+    const p=withUnits()
+    mutate(p.organization.units)
+    assert.throws(()=>validate(p))
+  }
+})
+test('an unavailable or ambiguous manager cannot be replaced by bulk initialization',()=>{
+  const {roles,units}=validate(withUnits())
+  for(const bots of [roster.slice(0,1),[...roster,{...roster[1],id:'3'}]]){
+    const tree=reportingTree(bots,roles,{},units)
+    assert.equal(tree.units,undefined)
+    assert.deepEqual(reportingAfter({op:'initialize',revision:tree.revision},tree,bots),{})
+  }
+})

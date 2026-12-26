@@ -23,7 +23,7 @@ export function validate(profile){
   shape(profile,files)
   for(const key of files)check(profile[key]?.version===1,key+' version')
   const {organization,projects,routing,preferences}=profile
-  shape(organization,['version','teams','roles'])
+  shape(organization,['version','teams','roles','units'])
   shape(projects,['version','rules','reporter','coordinator','redesign'])
   shape(routing,['version','models','allow'])
   const {teams,roles}=organization
@@ -49,7 +49,8 @@ export function validate(profile){
   check(sorted.length===teams.length,'team parent or cycle')
   const names=new Map()
   for(const role of roles){
-    shape(role,['id','name','team','reportsTo'])
+    shape(role,['id','name','team','reportsTo','title'])
+    check(role.title===undefined || label(role.title,80),'role title')
     check(validId(role.id) && !names.has(role.id) && label(role.name) && ids.has(role.team),'role')
     names.set(role.id,role.name)
   }
@@ -63,6 +64,7 @@ export function validate(profile){
       visited.add(manager)
     }
   }
+  const units=reportingUnits(organization.units,reporting)
   const {rules,reporter,coordinator,redesign}=projects
   check(list(rules),'rules')
   for(const rule of rules){
@@ -85,8 +87,34 @@ export function validate(profile){
     check(list(options,128) && unique(options) && options.every(id=>models.has(id)),'model references')
   const {version,...defaults}=preferences
   if(Object.keys(defaults).length)settings(defaults,{})
-  return {state:'linked',teams:[...sorted,{id:'other',depth:0}],roles,routing,defaults,
+  return {state:'linked',teams:[...sorted,{id:'other',depth:0}],roles,units,routing,defaults,
     planning:{...projects,names:Object.fromEntries(names)}}
+}
+// Units annotate a manager's branch. They never become dispatch targets.
+function reportingUnits(input=[],reporting) {
+  check(list(input,64),'reporting units')
+  const byId=new Map(), assigned=new Set()
+  for(const unit of input) {
+    shape(unit,['id','name','parent','kind','members'])
+    const {id,name,parent,kind='group',members=[]}=unit
+    check(validId(id) && !reporting.has(id) && !byId.has(id) && label(name,80) && validId(parent),'reporting unit')
+    check(list(members) && (kind==='group'||(kind==='source'&&!members.length)),'reporting unit kind')
+    byId.set(id,{id,name,parent,kind,members})
+  }
+  return [...byId.values()].map(unit=>{
+    let manager=unit.parent
+    for(let depth=1;byId.has(manager);depth++) {
+      const parent=byId.get(manager)
+      check(parent.kind==='group' && depth<8,'reporting unit parent or cycle')
+      manager=parent.parent
+    }
+    check(reporting.has(manager),'reporting unit manager')
+    for(const id of unit.members) {
+      check(reporting.get(id)===manager && !assigned.has(id),'reporting unit membership')
+      assigned.add(id)
+    }
+    return {...unit,manager}
+  })
 }
 function json(path){
   check(statSync(path).size<=262144,'profile size')

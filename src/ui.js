@@ -145,7 +145,7 @@
   const activity = b => b.paused ? 'paused' :
     activeStates.find(s => jobsOf(b.id).some(job => job.state === s)) || 'idle'
   const has = (...fields) => !q || fields.some(value => String(value ?? '').toLowerCase().includes(q))
-  const matchBot = b => b && has(b.name,b.specialty,b.agent,b.model,teams.get(b.team))
+  const matchBot = b => b && has(b.name,data.organization?.titles?.[b.id],b.specialty,b.agent,b.model,teams.get(b.team))
   const visibleTask = job => showCompleted || !isComplete(job)
   const stateMatches = job => !state || (state === 'done' ? isComplete(job) : job.state === state)
   const matchTask = job => {
@@ -423,7 +423,9 @@
     const count = groups.size
     const rows = Math.max(0,...[...groups.values()].map(list => list.length))
     const levels = Math.max(0,...data.teams.map(t=>t.depth || 0))
-    const tree = reports && bots.size ? pulse.reportLayout([...bots.keys()],reporting.parents,columns) : null
+    const units = reports && data.organization?.units || []
+    const tree = reports && bots.size ? pulse.reportLayout([...bots.keys()],reporting.parents,columns,units) : null
+    viewport.classList.toggle('grouped',!!units.length)
     const width = tree ? tree.width : narrow ? 312+levels*16 : count*pitch+pad*2
     const owner = tree ? tree.positions.get(null) : {x:width/2-92,y:12,w:184,h:48}
     const center = width/2
@@ -458,6 +460,7 @@
     }
 
     $('unassignedRoot')?.remove()
+    all('#map .reportUnit').forEach(el => el.remove())
     if (tree) {
       for (const [id,box] of tree.positions) {
         if (id===null) continue
@@ -469,6 +472,18 @@
           order.push(heading)
           continue
         }
+        if (box.unit) {
+          const {name,kind} = box.unit
+          const heading = document.createElement('div')
+          heading.dataset.unit = id
+          heading.className = 'reportUnit '+kind
+          heading.title = name
+          heading.innerHTML = `<strong>${esc(name)}</strong>`+
+            (kind==='source' ? '' : `<span class="orgCount">${box.count}</span>`)
+          orgPlace(heading,box)
+          order.push(heading)
+          continue
+        }
         const node = g.nodes.get(id)
         node.hidden = false
         g.positions.set(id,box)
@@ -476,7 +491,7 @@
         order.push(node)
       }
       for (const {from,to,points} of tree.edges) {
-        const color = from===undefined ? '#d4a45d' : from===null ? '#83ceca' : teamColors.get(bots.get(from).team)
+        const color = from===undefined ? '#d4a45d' : teamColors.get(bots.get(from)?.team) || '#83ceca'
         rail(from===undefined ? 'unassigned' : from ?? 'owner',to,color,points)
       }
     }
@@ -616,7 +631,8 @@
       const parent = reporting.parents.get(b.id)
       const relationship = parent===undefined ? t('unassigned') : t('reportsTo')+' '+reportName(parent)
       const count = counts.get(b.id)
-      const label = [b.name,b.specialty,teams.get(b.team),reports && relationship,
+      const title = reports && data.organization?.titles?.[b.id]
+      const label = [title,b.name,b.specialty,teams.get(b.team),reports && relationship,
         count && t('directReports',{count}),model,t(s),task].filter(Boolean).join(' · ')
       node.classList.add('node')
       node.classList.toggle('dim',!memberMatches(b))
@@ -632,9 +648,11 @@
       else node.setAttribute('aria-expanded',String(b.id === selected))
       node.setAttribute('aria-label',label)
       node.title = label
-      const html = `<span class="disc">${esc(code(b))}</span>
+      const badge = code(b)
+      const name = title && title.startsWith(badge+' ') ? title.slice(badge.length+1) : title || b.name
+      const html = `<span class="disc">${esc(badge)}</span>
         ${count ? `<span class="reportCount" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v5m-5 6V7h10v6M8 7v6"/></svg>${count}</span>` : ''}
-        <span class="nodeName">${esc(b.name || t('unknownMember'))}</span>
+        <span class="nodeName">${esc(name || t('unknownMember'))}</span>
         <span class="nodeMeta"><span class="cut flex ${reports ? 'role' : 'mono'}">${esc(reports ? b.specialty || teams.get(b.team) : model)}</span>${status(s)}</span>
         <span class="nodeTask${current ? '' : ' quiet'}"><span class="cut flex">${esc(task)}</span>
         ${active.length > 1 ? `<small>+${active.length-1}</small>` : ''}</span>`
@@ -1655,7 +1673,7 @@
   const orgPrefs = {ownerName:'',chartCollapsed:false,chartView:'departments'}
   const reporting = {parents:new Map(),revision:'',editing:false,member:'',parent:null,saving:false,drag:null,notice:''}
   const isReporting = () => orgPrefs.chartView==='reporting'
-  const reportName = id => id===null ? orgOwnerName() : bots.get(id)?.name || id
+  const reportName = id => id===null ? orgOwnerName() : data.organization?.titles?.[id] || bots.get(id)?.name || id
   const canEdit = () => !!(reporting.revision && bots.size && !data.error && !preferences.has('chartView'))
   function reportNotice(key,style='') {
     reporting.notice = key
@@ -1690,7 +1708,7 @@
     $('graphHelp').textContent = t(!isReporting() ? 'graphHelp' : r.editing ? 'editReportHint' : 'reportHint')
     if (!r.editing) return
     const disabled = !canEdit() || r.saving
-    const count = [...bots.keys()].filter(id=>!r.parents.has(id)).length
+    const count = [...bots.keys()].filter(id=>!r.parents.has(id) && !data.organization?.reserved?.includes(id)).length
     const options = [...bots.keys()].map(id => option(id,reportName(id))).join('')
     setOptions('reportMember',option('',t('chooseBot'))+options,r.member)
     setOptions('reportParent',option('',orgOwnerName())+[...bots.keys()].map(id=>

@@ -10,7 +10,7 @@ const bots=[{id:'A', name:'20 Journey Design', agent:'codex', specialty:'UX',cha
 const agents=[{orcaSessionId:'s1',worktreeId:'folder:xyz',workspace:bots[0].name,agent:'codex',
   title:bots[0].name,state:'working',updatedAt:Date.now(),lastAssistantMessage:'NEVER_EXPOSE'}]
 const hostSpaces=[{id:'folder:xyz',kind:'folder',name:bots[0].name,path:'/x/.orca/bots/20-ux-designer'}]
-function setup(nativeAgents) {
+function setup(nativeAgents,profile=demo) {
   const handlers={},events={},opens=[],posts=[]
   let store, broken=false
   const host={
@@ -30,9 +30,9 @@ function setup(nativeAgents) {
     if(op==='chats')return {bot:bots[0].name,chats:[{id:'s1',title:"your owner's agent: session label",lastAsked:'NEVER_EXPOSE'}]}
     return {bots}
   }
-  activate(host,read,undefined,()=>demo)
+  activate(host,read,undefined,()=>profile)
   return {run:(key,value)=>handlers['board.'+key](value), events, opens, posts,
-    reset:()=>activate(host,read,undefined,()=>demo),fail:()=>{broken=true}}
+    reset:()=>activate(host,read,undefined,()=>profile),fail:()=>{broken=true}}
 }
 test('exact roster assignment only, no prefix inference',()=>{
   for(const role of demo.roles)assert.equal(teamFor(role.name,demo.roles),role.team)
@@ -67,7 +67,8 @@ test('local overrides survive worker recreation, reset and do not mutate input',
   assert.equal(after.tasks[0].pinned,false)
 })
 test('reporting edits are serialized, reject stale revisions and cycles, and survive worker recreation',async()=>{
-  const s=setup()
+  // This test starts from an unassigned roster, without configured managers.
+  const s=setup(undefined,{...demo,roles:demo.roles.map(({reportsTo,...role})=>role)})
   let {organization}=await s.run('read')
   assert.deepEqual(organization.parents,{})
   await s.run('organization',{op:'initialize',revision:organization.revision})

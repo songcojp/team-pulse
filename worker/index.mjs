@@ -60,7 +60,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   function organizationState(roster,config,prefs) {
     const teams=organizationTeams(config,prefs)
     const bots=botRows(roster.bots,prefs,{teams,roles:config.roles})
-    return {prefs,teams,bots,roles:config.roles,tree:reportingTree(bots,config.roles,prefs.reporting)}
+    return {prefs,teams,bots,roles:config.roles,tree:reportingTree(bots,config.roles,prefs.reporting,config.units)}
   }
   async function currentOrganization() {
     const [roster,prefs]=await Promise.all([read('bot','list'),orca.storage.get(KEY)])
