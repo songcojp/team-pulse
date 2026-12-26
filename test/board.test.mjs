@@ -236,3 +236,23 @@ test('task and traffic updates reuse the last good roster until a manual read, i
   assert.deepEqual(recovered.organization,first.organization)
   assert.equal(reads,before+1)
 })
+
+test('paired replicas cannot detach local roles on manual refresh or subsequent task updates',async()=>{
+  const handlers={},config=demo
+  const rows=config.roles.map(r=>({id:r.id,name:r.name,agent:'codex'}))
+  const replicas=rows.map(r=>({...r,id:'remote-'+r.id,server:{name:'paired',on:'paired'}}))
+  const host={panels:{handle:(key,fn)=>handlers[key]=fn,post(){}},events:{on(){}},
+    host:{call:async()=>({workspaces:[]})},storage:{get:async()=>undefined}}
+  let listing=rows
+  const read=async cmd=>cmd==='bot'?{bots:listing}:{agents:[]}
+  activate(host,read,{bindings:bots=>bots,events:()=>[]},()=>config)
+  const refresh=handlers['board.read']
+  const initial=await refresh()
+  assert.equal(initial.organization.members['00'].parent,null)
+  listing=[...replicas,{...rows[0],client:{name:'paired-client'}},...rows]
+  for(const snapshot of [await refresh(),await refresh({reuseRoster:true})]){
+    assert.equal(snapshot.error,null)
+    assert.deepEqual(snapshot.bots,initial.bots)
+    assert.deepEqual(snapshot.organization,initial.organization)
+  }
+})

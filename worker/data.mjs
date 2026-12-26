@@ -5,7 +5,20 @@ export function teamFor(name,roles=[]) {
   return roles.find(role=>role.name===name)?.team || 'other'
 }
 export const clean = (s,n=128) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n) : ''
-export const local = x => !x.hostId || x.hostId==='local'
+// Even with --environment local, bot list includes paired machines. Their
+// rows can carry a server/client address instead of a hostId.
+export const local = x => (!x.hostId || x.hostId==='local') && !x.server && !x.client
+export function localRoster(roster) {
+  if(!Array.isArray(roster?.bots) || roster.truncated) throw Error('Roster unavailable')
+  const rows=roster.bots.filter(local)
+  const ids=new Set()
+  for(const b of rows){
+    if(typeof b.id!=='string' || !b.id.trim() || ids.has(b.id) ||
+      typeof b.name!=='string' || !b.name.trim()) throw Error('Invalid local roster')
+    ids.add(b.id)
+  }
+  return rows
+}
 export function botRows(rows, preferences, {teams=[],roles=[]}={}) {
   return rows.filter(b=>local(b) && b.id && b.name).map(b=>{
     const defaultTeam = teamFor(b.name,roles)

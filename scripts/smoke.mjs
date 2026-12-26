@@ -85,6 +85,27 @@ async function verifyBotMotion(page,expected=['10','21','31']){
   assert.deepEqual(result.moving,result.reduce?[]:expected.map(id=>[id,'botOrbit','botSweep']))
 }
 
+async function verifyBlockedMotion(page,{id='02',online=true}={}){
+  const result=await page.evaluate(()=>{
+    const node=document.querySelector('#map .node[data-blocked=true]')
+    const badge=node?.querySelector('.blockAlert')
+    return {
+      id:node?.dataset.bot,
+      badge:badge && getComputedStyle(badge,'::before').animationName,
+      halo:node && getComputedStyle(node.querySelector('.nodeTask'),'::after').animationName,
+      list:!!document.querySelector('#list article[data-task=s3] .blockAlert'),
+      count:document.querySelectorAll('#stats [data-state=blocked] .blockAlert').length,
+      reduce:matchMedia('(prefers-reduced-motion: reduce)').matches
+    }
+  })
+  const moving=online && !result.reduce
+  assert.equal(result.id,id)
+  assert.equal(result.badge,moving?'blockedPulse':'none')
+  assert.equal(result.halo,moving?'blockedHalo':'none')
+  assert.ok(result.list)
+  assert.equal(result.count,1)
+}
+
 // Check opening, task updates and manual roster refresh independently.
 async function verifyRosterChanges(browser,width){
   const full=width===1440
@@ -273,6 +294,16 @@ try {
   await count('#map .node',20)
   await count('#list article',7)
   await verifyBotMotion(page)
+  await verifyBlockedMotion(page)
+  if(width===1440 || width===320){
+    await page.evaluate(()=>{board.tasks[3].botId='10';return pulse.refresh()})
+    await verifyBlockedMotion(page,{id:'10'})
+    await verifyBotMotion(page)
+    await page.evaluate(()=>{board.tasks[3].state='done';return pulse.refresh()})
+    await count('.blockAlert,[data-blocked=true]',0)
+    await page.evaluate(()=>{Object.assign(board.tasks[3],{botId:'02',state:'blocked'});return pulse.refresh()})
+    await verifyBlockedMotion(page)
+  }
   if(width===1440){
     const disc=page.locator('#map [data-bot="10"] .disc')
     const angle=await disc.evaluate(el=>getComputedStyle(el,'::before').transform)
@@ -389,6 +420,7 @@ try {
         await checkTheme(theme)
         const colors=await headerColors()
         await checkReadingContrast(page,theme)
+        await verifyBlockedMotion(page)
         await page.screenshot({path:'artifacts/theme-'+theme+'-'+width+'.png'})
         await wait(200)
         assert.deepEqual(await headerColors(),colors,'text and backgrounds should change together')
@@ -683,6 +715,7 @@ try {
   await click('#refresh')
   await page.waitForSelector('#warning')
   await verifyBotMotion(page,[])
+  await verifyBlockedMotion(page,{online:false})
   await page.evaluate(()=>{window.offline=false;window.board.tasks[0].title='<img src=x onerror=alert(1)>'})
   await click('#retry')
   await page.waitForSelector('#warning',{state:'hidden'})

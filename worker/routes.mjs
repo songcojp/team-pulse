@@ -1,3 +1,4 @@
+import {localRoster} from './data.mjs'
 import {loadProfile,token} from './profile.mjs'
 
 export function presets(bot,profile,bindings=[]) {
@@ -22,7 +23,7 @@ export async function bind(input,board,read,metadata,profile=loadProfile) {
   const route=previous.presets.find(r=>r.id===input.preset)
   if(!route || (previous.model===route.model && previous.agent===route.agent)) throw Error('Invalid route')
   async function load() {
-    const {bots}=await read('bot','list')
+    const bots=localRoster(await read('bot','list'))
     const matches=bots.filter(b=>b.name===previous.name)
     if(matches.length!==1 || matches[0].id!==previous.id || matches[0].paused) throw Error('Bot unavailable')
     const bindings=metadata.bindings(bots)

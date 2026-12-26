@@ -64,10 +64,20 @@
   }
   const icon = name => `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${paths[name]}"/></svg>`
   const workingBot = state => state==='working' && !data.error
-  const status = (value,bot = false) => {
+  const blockedTask = job => job.state==='blocked' && !job.failed && job.status!=='canceled' && job.status!=='cancelled'
+  const blockAlert = () => `<span class="blockAlert${data.error ? '' : ' live'}" aria-hidden="true">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor">
+      <path d="M6.8 2a1.4 1.4 0 0 1 2.4 0l6.2 11a1.3 1.3 0 0 1-1.2 2H1.8a1.3 1.3 0 0 1-1.2-2Z"/>
+      <path d="M8 6v3.5M8 12v.1" stroke="var(--card,#152031)" stroke-width="1.8" stroke-linecap="round"/>
+    </svg></span>`
+  const status = (value,bot = false,alert = false) => {
     const s = knownStates.includes(value) ? value : 'unknown'
     const live = bot && workingBot(s) ? ' workingBot' : ''
-    return `<span class="state${live}" style="--s:var(--${s === 'unknown' ? 'idle' : s})">${t(s)}</span>`
+    return `<span class="state${live}${alert ? ' blockedTask' : ''}" style="--s:var(--${s === 'unknown' ? 'idle' : s})">${alert ? blockAlert() : ''}${t(s)}</span>`
+  }
+  function botStatus(b) {
+    const s = activity(b), blocked = jobsOf(b.id).some(blockedTask)
+    return status(s,true,blocked && s==='blocked') + (blocked && s!=='blocked' ? status('blocked',false,true) : '')
   }
   const empty = (title, text = '') => `<div class="empty"><strong>${esc(title)}</strong>${esc(text)}</div>`
   const code = b => String(b.name || '').match(/^\d+/)?.[0].slice(0,3) ||
@@ -191,7 +201,7 @@
     renderInto('stats',states.map(s => {
       const count = data.tasks.filter(job => s === 'done' ? isComplete(job) : job.state === s).length
       return `<button class="metric" data-state="${s}" data-key="state-${s}" style="--s:var(--${s})" aria-pressed="${state === s}">
-        <span class="num">${count}</span>${status(s)}</button>`
+        <span class="num">${count}${s==='blocked' && count ? blockAlert() : ''}</span>${status(s)}</button>`
     }).join(''))
   }
 
@@ -499,6 +509,7 @@
       }
       const s = activity(b)
       const active = jobsOf(b.id).filter(isActive)
+      const blocked = active.find(blockedTask)
       const current = active.find(job => job.kind==='worker' && job.state==='working') ||
         active.find(job => job.state === 'working') ||
         active.find(job => job.state === 'blocked') || active[0]
@@ -509,7 +520,8 @@
       const count = counts.get(b.id)
       const title = data.organization?.titles?.[b.id]
       const label = [title,b.name,b.specialty,teams.get(b.team),relationship,
-        count && t('directReports',{count}),model,t(s),task].filter(Boolean).join(' · ')
+        count && t('directReports',{count}),model,t(s),task,
+        blocked && s!=='blocked' && t('blocked'),blocked && blocked!==current && blocked.title].filter(Boolean).join(' · ')
       node.classList.add('node')
       node.classList.toggle('dim',!memberMatches(b))
       node.classList.toggle('on',!!current)
@@ -517,6 +529,7 @@
       node.style.setProperty('--c',teamColors.get(b.team))
       node.style.setProperty('--s',`var(--${s})`)
       node.dataset.live = String(workingBot(s))
+      node.dataset.blocked = String(!!blocked)
       node.dataset.state = s
       node.setAttribute('aria-pressed',String(b.id === (reporting.editing ? reporting.member : selected)))
       node.setAttribute('aria-controls',reporting.editing ? 'reportEditor' : 'detail')
@@ -531,7 +544,7 @@
         <span class="nodeName">${esc(name || t('unknownMember'))}</span>
         <span class="nodeMeta"><span class="cut flex role">${esc(b.specialty || teams.get(b.team))}</span>${status(s)}</span>
         <span class="nodeTask${current ? '' : ' quiet'}"><span class="cut flex">${esc(task)}</span>
-        ${active.length > 1 ? `<small>+${active.length-1}</small>` : ''}</span>`
+        ${active.length > 1 ? `<small>+${active.length-1}</small>` : ''}${blocked ? blockAlert() : ''}</span>`
       if (node.previousMarkup !== html) {
         node.previousMarkup = html
         node.innerHTML = html
@@ -867,7 +880,7 @@
         ${job.canFocus ? `<button class="icon" title="${t('focus')}" aria-label="${t('focus')}"
           data-key="focus-${prefix}" data-focus="${id}" ${busy.has(`focus:${rawId}`) ? 'disabled' : ''}>${icon('focus')}</button>` : ''}
       </div>
-      <div class="meta">${job.failed||job.status==='canceled'?'<span style="color:var(--blocked)">'+t(job.failed?'unsuccessful':'canceled')+'</span>':status(job.state)}
+      <div class="meta">${job.failed||job.status==='canceled'?'<span style="color:var(--blocked)">'+t(job.failed?'unsuccessful':'canceled')+'</span>':status(job.state,false,blockedTask(job))}
         ${job.kind?'<small>'+t(job.kind==='item'?'items':'workers')+'</small>':''}<span class="cut" title="${esc(by)}">${esc(by)}</span>
         <time>${esc(time(job.updatedAt))}</time></div>
       ${open ? `<div class="info"><span>${list ? '' : esc(by)+'<br>'+esc(job.title)+'<br>'}${info}</span>${!list && chat?'<br>':''}${chat}</div>` : ''}
@@ -877,7 +890,7 @@
   function memberMarkup(b) {
     const id = esc(b.id)
     return `<details class="member" data-member="${id}" ${expanded.has(`member:${b.id}`) ? 'open' : ''}>
-      <summary data-key="member-${id}"><span class="flex">${esc(b.name || t('unknownMember'))}</span>${status(activity(b),true)}</summary>
+      <summary data-key="member-${id}"><span class="flex">${esc(b.name || t('unknownMember'))}</span>${botStatus(b)}</summary>
       <small>${esc(teams.get(b.team))}</small>
       <div class="info">${esc(b.specialty)}<div class="quiet">${esc([b.agent,b.model].filter(Boolean).join(' · ') || t('noModel'))}</div></div>
       <button class="link" data-bot="${id}" data-key="details-${id}">${t('memberDetails')}</button>
@@ -1010,7 +1023,7 @@
     if (!b) return
     renderActions()
     $('detailName').textContent = b.name || t('unknownMember')
-    renderInto('profileMeta',`${status(activity(b),true)}<span class="flex">${esc(teams.get(b.team))}</span>`)
+    renderInto('profileMeta',`${botStatus(b)}<span class="flex">${esc(teams.get(b.team))}</span>`)
     $('specialty').textContent = b.specialty || ''
     $('specialty').hidden = !b.specialty
     renderBinding(b)

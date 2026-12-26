@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {sendToBot} from '../worker/delivery.mjs'
+import {sendToBot,openChat} from '../worker/delivery.mjs'
 import {settings} from '../worker/data.mjs'
 import activate from '../worker/index.mjs'
 
@@ -84,5 +84,23 @@ test('owner display name and chart preference validate, persist and reset indepe
   assert.equal(settings({ownerName:''},prefs).ownerName,'')
   for(const bad of [{ownerName:'\n'},{ownerName:'x'.repeat(41)},{ownerName:5},{chartCollapsed:'false'}]){
     assert.throws(()=>settings(bad,prefs))
+  }
+})
+
+test('task links use the verified local chat even if the paired server duplicates a Bot name',async()=>{
+  const remote={...bot,id:'042deaac-7573-4524-a991-22193a921b07',server:{name:'paired',on:'paired'}}
+  const archived={home:false,closed:true,id:'3dcf2e06-d933-4587-b04a-9cf308967d57'}
+  const f=fixture({bots:[remote,bot],chats:[home,archived]})
+  for(const c of [archived,home]){
+    await openChat({id:bot.id,chatId:c.id},board,f.read)
+    assert.deepEqual(f.calls.at(-1),['bot','chats','open',c.id,'--bot',bot.name,'--focus'])
+  }
+  await assert.rejects(openChat({id:bot.id,chatId:remote.id},board,f.read))
+  assert.equal(f.calls.filter(args=>args[2]==='open').length,2)
+  for(const bots of [[remote],[bot,{...remote,server:undefined}],[{...bot,server:remote.server}]]){
+    const rejected=fixture({bots})
+    await assert.rejects(openChat({id:bot.id,chatId:home.id},board,rejected.read))
+    await assert.rejects(sendToBot(message,board,rejected.read))
+    assert.ok(rejected.calls.every(args=>args[1]==='list'))
   }
 })

@@ -150,6 +150,17 @@ header{flex-wrap:wrap;gap:8px}
 }
 .node.on .disc:after{box-shadow:0 0 8px var(--s)}
 .node.paused .disc{border-style:dashed;opacity:.78}
+.blockAlert{
+  position:relative;display:inline-flex;flex:none;color:var(--blocked);
+  pointer-events:none;vertical-align:middle
+}
+.num .blockAlert{margin-left:6px;vertical-align:2px}
+.state.blockedTask{display:inline-flex;align-items:center;gap:5px}
+.state.blockedTask:before{display:none}
+.node[data-blocked=true] .nodeTask:after{
+  content:"";position:absolute;pointer-events:none;inset:-1px;border-radius:9px;
+  border:1px solid color-mix(in srgb,var(--blocked) 70%,transparent)
+}
 @media(prefers-reduced-motion:no-preference){
   /* Keep motion on decorations so zoom, dragging and event paths share stable geometry. */
   .node[data-live=true] .disc:before{
@@ -163,6 +174,20 @@ header{flex-wrap:wrap;gap:8px}
     animation:botSweep 2.8s ease-in-out infinite
   }
   .state.workingBot:before{animation:botPulse 1.9s ease-out infinite}
+  .blockAlert.live:before{
+    content:"";position:absolute;inset:0;border-radius:50%;border:1.5px solid currentColor;
+    animation:blockedPulse 2.5s ease-out infinite
+  }
+  .node[data-blocked=true] .nodeTask:has(.blockAlert.live):after{animation:blockedHalo 2.5s ease-out infinite}
+  @keyframes blockedPulse{
+    0%{transform:scale(.75);opacity:0}
+    10%{opacity:.95}
+    57%,100%{transform:scale(1.72);opacity:0}
+  }
+  @keyframes blockedHalo{
+    0%,66%,100%{box-shadow:0 0 0 0 transparent}
+    14%{box-shadow:0 0 0 1px var(--blocked),0 0 12px color-mix(in srgb,var(--blocked) 48%,transparent)}
+  }
   @keyframes botOrbit{to{transform:rotate(1turn)}}
   @keyframes botSweep{
     0%{transform:translateX(0);opacity:0}

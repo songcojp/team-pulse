@@ -13,7 +13,7 @@ All screenshots use a fictional roster, simulated tasks and sample messages. The
 - **Organization chart.** Follow reporting lines and team groups. Filter by department or open a Bot to see its responsibilities, status and work.
 - **Edit structure.** Initialize unassigned Bots, drag a member to its manager or change its department and manager together.
 - **Agent setup.** Describe both kinds of changes in one request or leave the description blank for activity-based suggestions. Review the result before applying it.
-- **Live event trails.** Follow dispatches, collaboration and messages along color-coded paths. Preview the animation on demand. Reduced-motion settings show static paths.
+- **Live event trails.** Follow dispatches, collaboration and messages along color-coded paths. A warning icon pulses on blocked tasks and their Bots, even when other work continues. Preview the animation on demand. Reduced-motion settings show static paths.
 - **Dispatch and review.** Turn goals into assignments with dependencies, track items and subtasks, and accept reports or send them back for revision.
 
 | Team groups | Edit structure |
@@ -47,7 +47,7 @@ The plugin ID stays `pulse`. New dashboards use `.teampulse`. Existing `.orcapul
 ## Try it
 
 - **Choose a theme.** Choose Dark or Light for muted colors, or Bright Dark or Bright Light for stronger accents. Classic, Paper, Sage and Dusk remain available in the same top bar menu. The sidebar and dashboard share your choice across restarts.
-- **Explore the chart.** The board checks the Bot list when it opens. After adding or removing Bots, click **Refresh Bots** to update the chart. Task updates preserve your zoom and position. Use the department filter to locate members while keeping reporting lines visible. Drag the background to pan, zoom with the wheel or pinch, and press Home to reset. Collapse the chart for a larger task list.
+- **Explore the chart.** The board checks local Bots when it opens. Bots on paired machines are excluded from the chart and chat matching. After adding or removing Bots, click **Refresh Bots** to update the chart. Task updates preserve your zoom and position. Use the department filter to locate members while keeping reporting lines visible. Drag the background to pan, zoom with the wheel or pinch, and press Home to reset. Collapse the chart for a larger task list.
 - **Choose a conversation.** Open chat focuses the bot’s Home chat. A history entry opens its own chat. Message sends to Home. Assign task starts a separate handoff. Either send can start real agent work.
 - **Expand tasks.** Choose **Expand all** or **Collapse all** above the task list. New tasks follow the saved setting. Click a title to toggle one task and open its chat from the details. Linked subtasks can open their parent item’s chat.
 - **Follow the work.** Items, dispatched subtasks and chats have separate records. A lead can have a quiet Home chat and active workers elsewhere. The dashboard keeps open items and recent activity, with separate item and subtask filters. Completed work normally remains visible for 24 hours.

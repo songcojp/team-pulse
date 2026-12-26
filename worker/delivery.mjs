@@ -1,5 +1,5 @@
 import {fileURLToPath} from 'node:url'
-import {local} from './data.mjs'
+import {localRoster} from './data.mjs'
 
 const directory=fileURLToPath(new URL('../',import.meta.url))
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
@@ -17,8 +17,8 @@ export async function sendToBot(input,board,read,signal,maxLength=4000) {
     throw Error('Invalid delivery')
   }
   signal?.throwIfAborted()
-  const {bots}=await read('bot','list')
-  const matches=bots.filter(b=>local(b) && (b.id===id || b.name===expected.name))
+  const bots=localRoster(await read('bot','list'))
+  const matches=bots.filter(b=>b.id===id || b.name===expected.name)
   if(matches.length!==1 || matches[0].id!==id || matches[0].name!==expected.name ||
      matches[0].paused || matches[0].agent!==expected.agent) throw Error('Recipient changed')
   signal?.throwIfAborted()
@@ -50,8 +50,8 @@ export async function sendToBot(input,board,read,signal,maxLength=4000) {
 export async function openChat(input,board,read){
   const bot=board?.bots.find(b=>b.id===input?.id)
   if(!bot || !uuid.test(bot.id))throw Error('Unknown Bot')
-  const {bots}=await read('bot','list')
-  const matches=bots.filter(b=>local(b) && (b.id===bot.id || b.name===bot.name))
+  const bots=localRoster(await read('bot','list'))
+  const matches=bots.filter(b=>b.id===bot.id || b.name===bot.name)
   if(matches.length!==1 || matches[0].id!==bot.id || matches[0].name!==bot.name)throw Error('Bot changed')
   const data=await read('bot','chats','--bot',bot.name,'--all')
   const chats=data.chats.filter(c=>input.chatId?c.id===input.chatId:c.home && !c.closed)

@@ -6,7 +6,7 @@ import {loadProfile} from './profile.mjs'
 import {organizationModel,readOrganizationPrefs,storeOrganizationPrefs,reportingTree} from './organization.mjs'
 import {editOrganization} from './organization-text.mjs'
 import {changeOrganizationDraft,organizationTeams,publicOrganizationDraft} from './organization-draft.mjs'
-import { botRows,mapAgents,preferencesAfter,local,settings,validTheme,historyRows } from './data.mjs'
+import { botRows,mapAgents,preferencesAfter,local,localRoster,settings,validTheme,historyRows } from './data.mjs'
 
 import {fileURLToPath} from 'node:url'
 import {localMetadata} from './local.mjs'
@@ -59,18 +59,11 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   }
   const call=(name,params)=>orca.host.call(name,params)
   function organizationState(roster,config,prefs) {
-    // A partial list must never remove nodes or authorize edits against a smaller tree.
-    if(!Array.isArray(roster.bots) || roster.truncated) throw Error('Roster unavailable')
-    const ids=new Set()
-    for(const b of roster.bots.filter(local)){
-      if(typeof b.id!=='string' || !b.id.trim() || ids.has(b.id) ||
-        typeof b.name!=='string' || !b.name.trim()) throw Error('Invalid local roster')
-      ids.add(b.id)
-    }
+    const rows=localRoster(roster)
     prefs=readOrganizationPrefs(prefs)
     const teams=organizationTeams(config,prefs)
-    const bots=botRows(roster.bots,prefs,{teams,roles:config.roles})
-    return {prefs,teams,bots,roles:config.roles,units:config.units,tree:reportingTree(bots,config.roles,prefs.reporting,config.units)}
+    const bots=botRows(rows,prefs,{teams,roles:config.roles})
+    return {prefs,teams,bots,rows,roles:config.roles,units:config.units,tree:reportingTree(bots,config.roles,prefs.reporting,config.units)}
   }
   async function currentOrganization() {
     const [roster,prefs]=await Promise.all([read('bot','list'),orca.storage.get(KEY)])
@@ -128,7 +121,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
         if(Date.now()-started>4500) {flags.partial=true;break}
         const bot=pending.shift()
         const current=tasks.filter(t=>t.botId===bot.id)
-        const meta=roster.bots.find(x=>x.id===bot.id)
+        const meta=organization.rows.find(x=>x.id===bot.id)
         if(meta.chats?.home && meta.chats.count===1 && current.length===1) {
           cache.set(current[0].id,{time:at,title:'',home:true})
           continue

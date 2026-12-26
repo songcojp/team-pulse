@@ -106,6 +106,7 @@ test('bind uses a fixed argv, reads back and refuses stale bindings, bad names a
   await assert.rejects(change())
   assert.equal(calls.length,0)
   live={...a}
+  listing=[{...a,id:'paired-copy',server:{name:'other'}},a]
   await change()
   assert.deepEqual(calls[0],['bot','set','--bot',a.name,'--agent','codex','--model',b.model,'--effort','high'])
   await assert.rejects(change())
