@@ -6,12 +6,12 @@ const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
 // This is the only outgoing path. The UI supplies content and an ID, never a
 // terminal handle, CLI command, model, workspace or destination chat.
-export async function sendToBot(input,board,read,signal) {
+export async function sendToBot(input,board,read,signal,maxLength=4000) {
   const {id,kind,subject,body}=input || {}
   const expected=board?.bots.find(b=>b.id===id)
   if(!expected || expected.paused || !uuid.test(id) ||
     !['message','dispatch'].includes(kind) || typeof body!=='string' ||
-    !body.trim() || body.length>4000 || body.includes('\0') ||
+    !body.trim() || body.length>maxLength || body.includes('\0') ||
     (kind==='message' ? subject!=='' :
       typeof subject!=='string' || !subject.trim() || subject.length>100 || /[\x00-\x1f\x7f]/.test(subject))) {
     throw Error('Invalid delivery')

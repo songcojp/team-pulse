@@ -494,6 +494,32 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
 #chartView button,#editReporting{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 10px;font-size:12px;min-height:30px;color:var(--sub)}
 #chartView button[aria-pressed=true],#editReporting[aria-pressed=true]{background:#193c40;color:#99ffe5;box-shadow:inset 0 0 0 1px #31675f}
 #editReporting{color:var(--mint);min-height:36px;border:1px solid #31675f}
+#organizationSetup{font-size:12px;padding:0 9px;min-height:36px;white-space:normal}
+#organizationSetup.hasDraft:before{content:'';width:6px;height:6px;flex:none;background:var(--mint);border-radius:50%}
+#draftDialog{width:min(610px,100% - 24px);max-width:none;max-height:calc(100dvh - 36px);padding:16px;
+  background:var(--tile);color:var(--text);border:1px solid #38596a;border-radius:14px;box-shadow:0 20px 70px #0009}
+#draftDialog[open]{display:flex;flex-direction:column;gap:12px}
+#draftDialog::backdrop{background:#030810ba}
+#draftDialog .row{flex-wrap:wrap;flex:none}
+#draftDialog .primary{white-space:normal}
+#draftBot{flex:1 1 180px}
+#draftStatus{color:var(--sub)}
+#draftStatus.error{color:var(--waiting)}
+#draftRows{max-height:52dvh;overflow:auto;border-block:1px solid var(--line);scrollbar-width:thin}
+#draftDialog label{display:flex;align-items:center;gap:10px;cursor:pointer;min-height:36px}
+#draftDialog input{flex:none;accent-color:var(--mint);width:16px;height:16px}
+#draftRows label{align-items:start;padding:10px 6px;border-bottom:1px solid var(--line)}
+#draftRows label:last-child{border:0}
+#draftRows label:has(:checked){background:#183339}
+#draftRows input{margin-top:2px}
+#draftRows .flex>*{display:block}
+#draftRows .change{color:var(--mint)}
+#draftRows small{margin-top:4px}
+@media(max-width:480px){
+  #draftDialog{padding:12px}
+  #draftDialog button,#draftBot{min-height:40px}
+  #draftBot{flex-basis:100%;font-size:16px}
+}
 #reportEditor{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#101b28;border-top:1px solid #253448}
 #reportEditor select{width:min(220px,100%);flex:1 1 165px}
 #reportStatus{flex:1 0 100%;font-size:12px;color:var(--sub)}
@@ -522,7 +548,7 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
 }
 @media(max-width:699px){
   #chartView{order:3}
-  #chartMode,#editReporting,#directory{order:4}
+  #chartMode,#editReporting,#organizationSetup,#directory{order:4}
   #chartView button{padding:0 8px}
   #reportEditor{padding:8px 10px}
 }
@@ -640,10 +666,30 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
           <option value="compact" data-i18n="chartCompact"></option>
         </select>
         <button id="editReporting" type="button" aria-controls="reportEditor" aria-pressed="false" hidden></button>
+        <button id="organizationSetup" class="primary" aria-haspopup="dialog" aria-controls="draftDialog"></button>
         <button id="directory" class="link end" data-i18n="directory"></button>
         <button type="button" id="chartToggle" class="secondary" aria-expanded="true" aria-controls="viewport graphBar traffic detail"></button>
       </div>
 
+      <dialog id="draftDialog" aria-labelledby="draftTitle" aria-describedby="draftStatus">
+        <div class="row">
+          <h2 id="draftTitle" class="flex" data-i18n="draftTitle"></h2>
+          <button id="draftClose" class="icon" data-label="draftClose">×</button>
+        </div>
+        <p id="draftStatus" role="status" tabindex="-1"></p>
+        <div id="draftChoose" class="row">
+          <label for="draftBot" data-i18n="chooseBot"></label>
+          <select id="draftBot"></select>
+        </div>
+        <label id="draftSelection" hidden><input type="checkbox" id="draftAll"><span data-i18n="draftAll"></span></label>
+        <div id="draftRows" hidden></div>
+        <div class="row">
+          <button id="draftDiscard" class="link" data-i18n="draftDiscard" hidden></button>
+          <button id="draftRefresh" class="secondary end" data-i18n="draftRefresh" hidden></button>
+          <button id="draftStart" class="primary end" data-i18n="draftStart"></button>
+          <button id="draftApply" class="primary end" hidden></button>
+        </div>
+      </dialog>
       <div id="reportEditor" hidden>
         <select id="reportMember" data-label="chooseBot"></select>
         <span id="reportArrow" aria-hidden="true" data-i18n="reportsTo"></span>

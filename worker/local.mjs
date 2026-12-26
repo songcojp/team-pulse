@@ -55,21 +55,22 @@ export function localMetadata(root=appData()) {
       WHERE session_id IN (SELECT value FROM json_each(?))
         AND record_json ->> '$.location.workspaceId'=?`,JSON.stringify(ids),'folder:'+folder)
   }
-  // Resolve each endpoint through a unique current Bot workspace. Filter before
-  // limiting so traffic from other departments cannot displace this Bot's rows.
-  function collaborations(rows,id) {
+  function contacts(rows,id) {
     const members=new Map()
     for(const row of rows) if(row.folder) {
       const key='folder:'+row.folder
       members.set(key,members.has(key)?null:row.id)
     }
     const folders=Object.fromEntries([...members].filter(([,owner])=>owner))
-    if(!Object.values(folders).includes(id)) throw Error('No matching Bot')
+    if(id && !Object.values(folders).includes(id)) throw Error('No matching Bot')
     const sessions=query('agent-session-domain.db',`
       SELECT 'orca_session_id:' || s.session_id AS handle, f.value AS owner
       FROM agent_session_records s JOIN json_each(?) f
         ON (s.record_json ->> '$.location.workspaceId')=f.key`,JSON.stringify(folders))
-    const byHandle=Object.fromEntries(sessions.map(s=>[s.handle,s.owner]))
+    return JSON.stringify(Object.fromEntries(sessions.map(s=>[s.handle,s.owner])))
+  }
+  // Filter before limiting so unrelated traffic cannot displace this Bot's rows.
+  function collaborations(rows,id) {
     return query('orchestration.db',`
       WITH contacts AS MATERIALIZED (SELECT key AS handle, value AS owner FROM json_each(?))
       SELECT m.id, a.owner AS sender, b.owner AS recipient, m.type,
@@ -78,9 +79,29 @@ export function localMetadata(root=appData()) {
       JOIN contacts a ON m.from_handle=a.handle
       JOIN contacts b ON m.to_handle=b.handle
       WHERE (a.owner=? OR b.owner=?) AND a.owner<>b.owner
-      ORDER BY m.sequence DESC LIMIT 100`,JSON.stringify(byHandle),id,id)
+      ORDER BY m.sequence DESC LIMIT 100`,contacts(rows,id),id,id)
       .map(m=>({id:m.id,from:m.sender,to:m.recipient,type:eventType(m.type),
         subject:(m.subject||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim(),at:m.at}))
+  }
+  function organizationSignals(rows,now=Date.now()) {
+    return query('orchestration.db',`
+      WITH contacts AS MATERIALIZED (SELECT key AS handle,value AS owner FROM json_each(?))
+      SELECT a.owner AS sender,b.owner AS recipient,
+        sum(m.type IN ('handoff','dispatch')) AS handoffs,
+        sum(m.type IN ('question','escalation','collaboration')) AS collaborations
+      FROM messages m JOIN contacts a ON a.handle=m.from_handle
+      JOIN contacts b ON b.handle=m.to_handle
+      WHERE a.owner<>b.owner AND m.created_at>=datetime(?,'unixepoch')
+        AND m.created_at<=datetime(?,'unixepoch')
+        AND m.type IN ('handoff','dispatch','question','escalation','collaboration')
+      GROUP BY a.owner,b.owner ORDER BY handoffs DESC,collaborations DESC,sender,recipient LIMIT 40`,
+    contacts(rows),Math.floor((now-30*86400000)/1000),Math.floor(now/1000))
+  }
+  function organizationChat(subject) {
+    const chats=query('orchestration.db',`
+      SELECT DISTINCT substr(to_handle,17) AS id FROM messages
+      WHERE type='handoff' AND subject=? AND substr(to_handle,1,16)='orca_session_id:' LIMIT 2`,subject)
+    return chats.length===1 ? chats[0].id : null
   }
   function workload(bots,now=Date.now()){
     const since=now-86400000
@@ -125,7 +146,7 @@ export function localMetadata(root=appData()) {
       return items.length?items:chats.length?[{tag:s.tag,chatId:chats[0],botId:s.botId}]:[]
     })
   }
-  return {bindings,events,sessionInfo,collaborations,workload,reports}
+  return {bindings,events,sessionInfo,collaborations,organizationSignals,organizationChat,workload,reports}
 }
 function appData(){
   if(process.platform==='win32') return join(process.env.APPDATA || join(homedir(),'AppData/Roaming'),'Orca')

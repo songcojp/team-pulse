@@ -1,6 +1,7 @@
 import * as i18n from './i18n.js'
 import {suggest} from './planner.js'
 import {commandUI} from './command-ui.js'
+import {organizationSetup} from './organization-setup.js'
 import {reportLayout} from './reporting.js'
 import { animate, stagger } from 'motion'
 window.Motion={animate,stagger}
@@ -43,7 +44,7 @@ function readyEditor(){
 }
 if(isBoard) setTimeout(readyEditor,3200)
 window.pulse={
-  isBoard,suggest,commandUI,i18n,reportLayout,
+  isBoard,suggest,commandUI,i18n,reportLayout,organizationSetup,
   chat:(id,chatId='')=>request('chat',{id,chatId}),
   async mission(input){
     if(await request('mission',input)!==true)throw Error('Unconfirmed update')
@@ -59,6 +60,13 @@ window.pulse={
   },
   history:id=>request('history',{id}),
   async settings(input){await request('settings',input);await refresh()},
+  async organizationDraft(input){
+    const draft=await request('organizationDraft',input)
+    if(draft!==null && !draft?.id) throw Error('Unconfirmed draft')
+    notify({...latest,organizationDraft:draft})
+    if(input.op==='apply' || running) await refresh()
+    return draft
+  },
   async organization(input){
     try {
       if(await request('organization',input)!==true) throw Error('Unconfirmed organization update')

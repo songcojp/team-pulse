@@ -4,6 +4,7 @@ import { join, dirname } from 'node:path'
 import { promisify } from 'node:util'
 import {loadProfile} from './profile.mjs'
 import {reportingAfter,reportingTree} from './organization.mjs'
+import {changeOrganizationDraft,organizationTeams,publicOrganizationDraft} from './organization-draft.mjs'
 import { botRows,mapAgents,preferencesAfter,local,settings,historyRows } from './data.mjs'
 
 import {fileURLToPath} from 'node:url'
@@ -56,6 +57,20 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     return next
   }
   const call=(name,params)=>orca.host.call(name,params)
+  function organizationState(roster,config,prefs) {
+    const teams=organizationTeams(config,prefs)
+    const bots=botRows(roster.bots,prefs,{teams,roles:config.roles})
+    return {prefs,teams,bots,roles:config.roles,tree:reportingTree(bots,config.roles,prefs.reporting)}
+  }
+  async function currentOrganization() {
+    const [roster,prefs]=await Promise.all([read('bot','list'),orca.storage.get(KEY)])
+    if(!Array.isArray(roster.bots)||roster.truncated) throw Error('Roster unavailable')
+    return organizationState(roster,profile(),prefs||{})
+  }
+  async function saveOrganization(prefs) {
+    await orca.storage.set(KEY,prefs)
+    orca.panels.post('board.changed',{})
+  }
   async function source() {
     const [roster,sessions,spaces] = await Promise.all([
       read('bot','list'),read('agent','list'),
@@ -64,7 +79,8 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     if(!Array.isArray(roster.bots) || !Array.isArray(sessions.agents)) throw Error('Missing roster')
     const config=profile()
     const prefs={...config.defaults,...await orca.storage.get(KEY)}
-    const bots=botRows(roster.bots,prefs,config)
+    const organization=organizationState(roster,config,prefs)
+    const {bots,teams,tree}=organization
     try {matches=metadata.bindings(bots)} catch {matches=[]}
     for(const b of bots) {
       const match=matches.find(r=>r.id===b.id)
@@ -135,9 +151,9 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     try {missions=await center.snapshot(work)}
     catch {flags.partial=true}
     targets=next
-    last={at,teams:config.teams,planning:config.planning,profile:config.state,bots,tasks:work,missions,error:null,...flags,language,
+    last={at,teams,planning:config.planning,profile:config.state,bots,tasks:work,missions,error:null,...flags,language,
       ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,chartView:prefs.chartView||'departments',
-      organization:reportingTree(bots,config.roles,prefs.reporting),
+      organization:tree,organizationDraft:publicOrganizationDraft(prefs.organizationDraft,organization),
       showCompleted:prefs.showCompleted??true,...activity()}
     return last
   }
@@ -154,16 +170,14 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   orca.panels.handle('board.read',()=>serial(snapshot))
   orca.panels.handle('board.events',activity)
   orca.panels.handle('board.organization',input=>serial(async()=>{
-    const roster=await read('bot','list')
-    if(!Array.isArray(roster.bots) || roster.truncated) throw Error('Roster unavailable')
-    const config=profile()
-    const prefs=await orca.storage.get(KEY)||{}
-    const bots=botRows(roster.bots,prefs,config)
-    const tree=reportingTree(bots,config.roles,prefs.reporting)
+    const {bots,tree,prefs}=await currentOrganization()
     const reporting=reportingAfter(input,tree,bots,prefs.reporting)
-    await orca.storage.set(KEY,{...prefs,reporting})
-    orca.panels.post('board.changed',{})
+    await saveOrganization({...prefs,reporting})
     return true
+  }))
+  orca.panels.handle('board.organizationDraft',(input,context)=>serial(async()=>{
+    try {return await changeOrganizationDraft(input,await currentOrganization(),metadata,read,saveOrganization,context?.signal)}
+    catch {throw Error('Organization draft update unavailable')}
   }))
   orca.panels.handle('board.open',async()=>{
     const marker=fileURLToPath(new URL('../Team.teampulse',import.meta.url))

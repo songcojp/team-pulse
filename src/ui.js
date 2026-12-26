@@ -1366,6 +1366,7 @@
   document.addEventListener('keydown',e => {
     if (e.key !== 'Escape') return
     if (e.isComposing) return
+    if ($('draftDialog').open) return
     if (!$('commandCenter').hidden && $('commandCenter').contains(e.target)) {
       if (!$('ownerEditor').hidden) editOwner(false)
       else commands.show(false)
@@ -1768,6 +1769,7 @@
 
   function renderOrgControls() {
     renderReporting()
+    setup.render()
     const closed = folded(), saving = preferences.has('ownerName')
     $('workspace').classList.toggle('folded',closed)
     $('chartToggle').setAttribute('aria-expanded',String(!closed))
@@ -1828,6 +1830,8 @@
   $('ownerCancel').onclick = () => editOwner(false)
 
   const commands=pulse.commandUI({$,esc,t,pulse,act,editOwner,context:()=>({data,locale})})
+  const setup=pulse.organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,reportName,
+    context:()=>({data,bots,teams,parents:reporting.parents})})
   document.body.classList.toggle('board',!!pulse?.isBoard)
   document.body.classList.toggle('sidebar',!pulse?.isBoard)
   $('openBoard').hidden = !!pulse?.isBoard

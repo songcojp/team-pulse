@@ -28,7 +28,7 @@ for(const path of media){
 }
 const dest='dist/pulse'
 for (const path of ['worker','panel','docs','scripts','examples/demo']) await mkdir(join(dest,path),{recursive:true})
-const manifest=['orca-plugin.json','worker/profile.mjs','scripts/profile.mjs','worker/languages.mjs','worker/index.mjs','worker/data.mjs','worker/local.mjs','worker/routes.mjs','worker/delivery.mjs','worker/command.mjs','worker/work.mjs','worker/organization.mjs','Team.teampulse','LICENSE','README.zh-CN.md','panel/index.html','panel/board.html',...['organization','projects','routing','preferences'].map(key=>'examples/demo/'+key+'.json'),...media,'THIRD_PARTY_NOTICES.txt','README.md']
+const manifest=['orca-plugin.json','worker/profile.mjs','scripts/profile.mjs','worker/languages.mjs','worker/index.mjs','worker/data.mjs','worker/local.mjs','worker/routes.mjs','worker/delivery.mjs','worker/command.mjs','worker/work.mjs','worker/organization.mjs','worker/organization-draft.mjs','Team.teampulse','LICENSE','README.zh-CN.md','panel/index.html','panel/board.html',...['organization','projects','routing','preferences'].map(key=>'examples/demo/'+key+'.json'),...media,'THIRD_PARTY_NOTICES.txt','README.md']
 const allowed=new Set([...manifest,'worker','docs','panel','scripts','examples','examples/demo'])
 for(const path of await readdir(dest,{recursive:true})){
   if(!allowed.has(path.replaceAll('\\','/')) || (await lstat(join(dest,path))).isSymbolicLink())

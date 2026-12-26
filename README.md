@@ -58,6 +58,8 @@ On first use, local bots appear in **Ungrouped**. No naming convention is requir
 
 In **Reporting lines**, open the editor and initialize the chart to place unassigned Bots directly under the Owner. Existing reporting lines stay in place. Drag a member onto its new manager or use the dropdowns, then switch back to Departments to see the same team memberships. Reporting edits and the selected view are saved in local plugin storage.
 
+Use **Agent-assisted setup** to ask a local Bot for a draft. Pulse sends the roster, responsibilities, existing organization and directional dispatch and collaboration counts from the last 30 days to a new chat. Review the suggestions and apply the rows you select. The draft fills missing memberships and reporting lines. Approved changes are saved locally and can be adjusted from the chart or member details.
+
 **Optional team profile** · From the extracted package or source checkout, use Node.js 24. Keep the profile outside the plugin and any public repository. The [fictional example](examples/demo) is never linked automatically.
 
 ```powershell

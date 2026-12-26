@@ -486,13 +486,29 @@ try {
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push('Network request')})
-  let prefs={}, rejectNext=false
+  let prefs={}, rejectNext=false, draft=null, starts=0, applied
   const useDemo=width===1440
   const reportingRoles=useDemo?demo.roles:[]
   const board={...fixture,organization:undefined,chartView:'departments',events:[]}
   await page.exposeFunction('organizationHost',(name,input)=>{
     const organization=reportingTree(board.bots,reportingRoles,prefs.reporting)
-    if(name==='board.read') return {...board,organization,chartView:prefs.chartView||board.chartView}
+    if(name==='board.read') return {...board,organization,organizationDraft:draft,chartView:prefs.chartView||board.chartView}
+    if(name==='board.organizationDraft') {
+      if(input.op==='start') {
+        assert.equal(input.botId,'02')
+        starts++
+        draft={id:'draft',state:'pending',botId:input.botId}
+      } else if(input.op==='refresh') draft={...draft,state:'ready',rows:[
+        {id:'41',parent:'02',signals:4,reason:'Reporting correspondence'},
+        {id:'40',parent:'02',signals:0,reason:'Coordination role'}
+      ]}
+      else if(input.op==='apply') {
+        assert.equal(input.draftId,draft.id)
+        applied=input.ids
+        draft=null
+      } else throw Error('Unexpected draft operation')
+      return draft
+    }
     if(name==='board.settings') {prefs={...prefs,...input};return true}
     if(name==='board.organization') {
       if(rejectNext) {rejectNext=false;throw Error('Write failed')}
@@ -570,6 +586,22 @@ try {
   await click('[data-chart-view="departments"]')
   await waitEdge('owner','team:eng')
   assert.equal(board.bots.find(b=>b.id==='10').team,'eng')
+  if(width!==400){
+    await click('#organizationSetup')
+    await select('#draftBot','02')
+    await click('#draftStart')
+    await click('#draftRefresh')
+    await page.locator('#draftRows input').first().waitFor()
+    assert.equal(applied,undefined)
+    assert.ok(await page.locator('#draftApply').isDisabled())
+    await page.locator('#draftRows input[value="41"]').check()
+    await click('#draftApply')
+    await page.locator('#draftStart').waitFor()
+    assert.deepEqual(applied,['41'])
+    assert.equal(starts,1)
+    await page.locator('#draftClose').press('Escape')
+    assert.ok(await page.locator('#draftDialog').isHidden())
+  }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   assert.deepEqual(errors,[])
   console.log('OK',width,'reporting view, initialization, reparent, persistence and department membership')
