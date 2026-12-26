@@ -75,7 +75,10 @@ try {
       }
       if(name==='board.mission'){board.missions=await window.missionRequest(p);return true}
       if(name==='board.events')return structuredClone({events:board.events,eventsAvailable:true})
-      if(name==='board.settings')Object.assign(board,p)
+      if(name==='board.settings'){
+        if(window.rejectSettings)throw Error('settings not saved')
+        Object.assign(board,p)
+      }
       if(name==='board.collaborations'){
         if(window.noRecords)throw Error('offline')
         return [
@@ -122,6 +125,64 @@ try {
   await wait(300)
   await count('#map .node',20)
   await count('#list article',7)
+  await count('#list article.open',0)
+  if(width===1440 || width===320){
+    await page.locator('#expandTasks').press('Enter')
+    await page.waitForSelector('#expandTasks[aria-pressed=true]')
+    await count('#list article.open',7)
+    await click('#list [data-task=s0] [data-chat]')
+    assert.deepEqual(await page.evaluate(()=>window.chatTarget),{id:'21',chatId:'s0'})
+    await page.locator('#list [data-expand=s0]').press('Space')
+    await count('#list article.open',6)
+    await count('#taskDisplay [aria-pressed=true]',0)
+    await page.evaluate(()=>{
+      const item={id:'item:single',botId:'12',kind:'item',title:'New entry',status:'planned',state:'waiting',chatId:'entry-chat'}
+      board.tasks.push(item,{...item,id:'item:empty',chatId:''},
+        {id:'dispatch:child',botId:'12',kind:'worker',session:'unrelated',parentChatId:item.chatId,title:'New child',state:'working'},
+        {id:'dispatch:solo',botId:'12',kind:'worker',title:'Solo',state:'working',canFocus:true})
+      return window.pulse.refresh()
+    })
+    await count('#list article.open',10)
+    await count('#list [data-task=s0] [data-chat]',0)
+    await click('[data-view=items]')
+    await count('#list article.open',2)
+    await count('#list [data-chat]',1)
+    await click('#list [data-chat]')
+    assert.deepEqual(await page.evaluate(()=>window.chatTarget),{id:'12',chatId:'entry-chat'})
+    await page.evaluate(()=>{window.chatTarget=null})
+    await click('[data-view=workers]')
+    await count('#list article.open',2)
+    await count('#list [data-chat]',1)
+    await count('#list [data-focus="dispatch:solo"]',1)
+    await click('#list [data-chat]')
+    assert.deepEqual(await page.evaluate(()=>window.chatTarget),{id:'12',chatId:'entry-chat'})
+    await click('[data-view=members]')
+    assert.ok(await page.locator('#taskDisplay').isHidden())
+    await count('#list details[open]',0)
+    await click('[data-view=tasks]')
+    await page.fill('#search','no-such-entry')
+    assert.ok(await page.locator('#expandTasks').isDisabled())
+    await page.fill('#search','New child')
+    await count('#list article.open',1)
+    await click('#expandTasks')
+    await page.fill('#search','')
+    await count('#list article.open',11)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await page.locator('#feed').screenshot({path:'artifacts/tasks-expanded-'+width+'.png'})
+    await click('#list [data-expand=s0]')
+    await page.evaluate(()=>{window.rejectSettings=true})
+    await click('#collapseTasks')
+    await page.waitForSelector('#warning')
+    await count('#list article.open',10)
+    assert.equal(await page.evaluate(()=>window.board.tasksExpanded),true)
+    await page.evaluate(()=>{window.rejectSettings=false})
+    await click('#collapseTasks')
+    await page.waitForSelector('#collapseTasks[aria-pressed=true]')
+    await count('#list article.open',0)
+    assert.equal(await page.evaluate(()=>window.board.tasksExpanded),false)
+    await page.evaluate(()=>{board.tasks.splice(7);return window.pulse.refresh()})
+    await page.evaluate(()=>window.scrollTo(0,0))
+  }
   await count('.orgTeam',5)
   const verifyTree=async()=>{
     const {edges,departments,roster}=await page.evaluate(()=>({

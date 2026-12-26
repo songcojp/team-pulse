@@ -128,6 +128,12 @@ test('a settled Home chat does not mask two media workers in their own worktrees
   assert.equal(tasks.filter(t=>t.kind==='item').length,1)
   assert.equal(tasks.filter(t=>t.kind==='worker').length,3)
   assert.equal(targets.get('dispatch:a'),'work-a')
+  assert.equal(tasks.find(t=>t.id==='dispatch:a').parentChatId,'home')
+  assert.equal(tasks.find(t=>t.id==='dispatch:c').parentChatId,'')
+  workers[2].parent='a'
+  assert.equal(read().find(t=>t.id==='dispatch:c').parentChatId,'home')
+  items[0].chatId=''
+  assert.equal(read().find(t=>t.id==='dispatch:c').parentChatId,'')
   workers[0].status='completed'
   assert.equal(read().find(t=>t.id==='dispatch:a').state,'done')
   assert.equal(read().find(t=>t.id==='dispatch:b').state,'working')

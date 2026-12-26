@@ -35,6 +35,8 @@
   let received = false, failure = '', view = 'tasks', team = '', state = '', q = ''
   let selected = '', botFilter = '', returnFocus = null
   const expanded = new Set(), busy = new Set(), preferences = new Map()
+  let tasksExpanded = false
+  const taskExceptions = new Set()
   const t = (key, values = {}) => (words[locale][key] ?? words.en[key] ?? '')
     .replace(/\{(\w+)\}/g, (_,name) => String(values[name] ?? ''))
   const chooseLocale = () => resolveLanguage(language,navigator.language)
@@ -939,12 +941,42 @@
     if (e.target.dataset.bot && e.target.matches(':focus-visible')) revealNode(e.target.dataset.bot)
   })
 
+  async function setTaskDisplay(value) {
+    if (preferences.has('tasksExpanded')) return
+    const previous = tasksExpanded, exceptions = [...taskExceptions]
+    taskExceptions.clear()
+    if (previous===value) return renderList()
+    tasksExpanded = value
+    preferences.set('tasksExpanded',value)
+    failure = ''
+    renderList()
+    try {
+      await pulse.settings({tasksExpanded:value})
+    } catch {
+      tasksExpanded = previous
+      for (const id of exceptions) taskExceptions.add(id)
+      failure = 'settingsError'
+    } finally {
+      preferences.delete('tasksExpanded')
+      warn()
+      renderList()
+      if (failure) $('warning').scrollIntoView({block:'nearest'})
+    }
+  }
+
   function taskMarkup(job,container = 'list') {
     const rawId = keyOf(job.id), id = esc(rawId)
-    const open = expanded.has(`task:${container}:${rawId}`)
+    const list = container==='list'
+    const open = list ? tasksExpanded!==taskExceptions.has(rawId) : expanded.has(`task:${container}:${rawId}`)
     const by = bots.get(keyOf(job.botId))?.name || (job.botId ? t('unknownMember') : t('unassigned'))
     const pinLabel = t(job.pinned ? 'unpin' : 'pin')
     const prefix = `${container}-${id}`
+    const session = job.kind==='worker' ? job.parentChatId : job.kind==='item' ? job.chatId : job.chatId || job.id
+    const chat = session && job.botId
+      ? `<button class="${list?'primary':'link'}" data-key="chat-${prefix}" data-chat="${esc(job.botId)}" data-session="${esc(session)}">${t(job.kind==='worker'?'parentChat':'chat')}</button>` : ''
+    const info = job.kind==='item'
+      ? t('item')+' · '+esc(t(({planned:'planning',needs_you:'needsYou',in_progress:'working'})[job.status]||job.status)||job.status)
+      : `${t('project')} · ${esc(job.project || t('unspecified'))}<br>${t('agent')} · ${esc(job.agent || t('unspecified'))}`
     return `<article data-task="${id}" class="${open ? 'open' : ''}">
       <div class="head">
         <button class="task flex" data-key="task-${prefix}" data-expand="${id}" data-container="${container}"
@@ -957,9 +989,7 @@
       <div class="meta">${job.failed||job.status==='canceled'?'<span style="color:var(--blocked)">'+t(job.failed?'unsuccessful':'canceled')+'</span>':status(job.state)}
         ${job.kind?'<small>'+t(job.kind==='item'?'items':'workers')+'</small>':''}<span class="cut" title="${esc(by)}">${esc(by)}</span>
         <time>${esc(time(job.updatedAt))}</time></div>
-      ${open ? `<div class="info">${esc(by)}<br>${esc(job.title)}
-        ${job.kind==='item'?'<br>'+t('item')+' · '+esc(t(({planned:'planning',needs_you:'needsYou',in_progress:'working'})[job.status]||job.status)||job.status):`<br>${t('project')} · ${esc(job.project || t('unspecified'))}<br>${t('agent')} · ${esc(job.agent || t('unspecified'))}`}
-        ${job.kind!=='worker'?`<br><button class="link" data-chat="${esc(job.botId)}" data-session="${esc(job.chatId||job.id)}">${t('chat')}</button>`:''}</div>` : ''}
+      ${open ? `<div class="info"><span>${list ? '' : esc(by)+'<br>'+esc(job.title)+'<br>'}${info}</span>${!list && chat?'<br>':''}${chat}</div>` : ''}
     </article>`
   }
 
@@ -989,6 +1019,15 @@
     const items=tasks.filter(t=>t.kind==='item'),workers=tasks.filter(t=>t.kind==='worker')
     const counts = {tasks:tasks.length,items:items.length,workers:workers.length,pinned:pinned.length,members:members.length}
     $('scope').textContent = t(view === 'members' ? 'membersScope' : 'chatsScope')
+    $('taskDisplay').hidden = view==='members'
+    const saving = preferences.has('tasksExpanded')
+    $('taskDisplay').setAttribute('aria-busy',String(saving))
+    for (const id of ['expandTasks','collapseTasks']) {
+      const button = $(id)
+      button.disabled = !received || !counts[view]
+      button.setAttribute('aria-disabled',String(saving || button.disabled))
+      button.setAttribute('aria-pressed',String(!taskExceptions.size && tasksExpanded===(id==='expandTasks')))
+    }
     $('reset').hidden = !filtered
     $('selection').hidden = !botFilter
     $('selection').querySelector('span').textContent = bots.get(botFilter)?.name || ''
@@ -1248,6 +1287,14 @@
     if (!preferences.has('showCompleted') && typeof data.showCompleted === 'boolean') {
       showCompleted = data.showCompleted
     }
+    if (!preferences.has('tasksExpanded') && typeof data.tasksExpanded==='boolean' && data.tasksExpanded!==tasksExpanded) {
+      tasksExpanded = data.tasksExpanded
+      taskExceptions.clear()
+    }
+    if (taskExceptions.size && !data.error && !data.partial) {
+      const ids = new Set(data.tasks.map(job=>keyOf(job.id)))
+      for (const id of taskExceptions) if (!ids.has(id)) taskExceptions.delete(id)
+    }
     if (!showCompleted && state === 'done') state = ''
     if (chooseLocale() !== locale) localize()
     indexData()
@@ -1433,6 +1480,8 @@
       case 'refresh':
       case 'retry': return void act('refresh')
       case 'openBoard': return void act('openBoard')
+      case 'expandTasks': return void setTaskDisplay(true)
+      case 'collapseTasks': return void setTaskDisplay(false)
       case 'homeChat': return void act('chat',selected)
       case 'preview': return preview()
       case 'zoomOut': return zoomAt(graph.scale/1.2)
@@ -1479,9 +1528,12 @@
       return openDetail(d.bot,button)
     }
     if ('expand' in d) {
-      const key = `task:${d.container}:${d.expand}`
-      if (expanded.has(key)) expanded.delete(key)
-      else expanded.add(key)
+      const list = d.container==='list'
+      if (list && preferences.has('tasksExpanded')) return
+      const set = list ? taskExceptions : expanded
+      const key = list ? d.expand : `task:${d.container}:${d.expand}`
+      if (set.has(key)) set.delete(key)
+      else set.add(key)
       if (d.container === 'detail') renderDetail()
       else renderList()
       return

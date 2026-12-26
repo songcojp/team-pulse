@@ -35,6 +35,8 @@ export function mergeWork({items,workers,sessions},bindings,agents,prefs,tasks,t
     const same=chats.get(w.session)
     if(same && same.botId===botId)chats.delete(w.session)
     children.push({id,botId,kind:'worker',number:item?.number??null,session:w.session??null,
+      // An assignee session may live in another worktree. Only link the owning item's Bot chat.
+      parentChatId:item?.chatId||'',
       title:(item?'#'+item.number+' · ':'')+clean(w.title||agent?.title||w.id,180),
       project:clean(agent?.workspace||w.workspace?.split(/[\\/]/).pop()),agent:clean(agent?.agent),
       updatedAt:Math.max(w.updatedAt||0,finished?0:Number(agent?.updatedAt)||0),

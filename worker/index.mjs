@@ -154,7 +154,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     last={at,teams,planning:config.planning,profile:config.state,bots,tasks:work,missions,error:null,...flags,language,
       ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,chartView:prefs.chartView||'departments',
       organization:tree,organizationDraft:publicOrganizationDraft(prefs.organizationDraft,organization),
-      showCompleted:prefs.showCompleted??true,...activity()}
+      showCompleted:prefs.showCompleted??true,tasksExpanded:prefs.tasksExpanded===true,...activity()}
     return last
   }
   async function snapshot(){
