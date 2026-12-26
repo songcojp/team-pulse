@@ -41,18 +41,13 @@ export function mapAgents(agents,bots,preferences,now,workspaces) {
   return {tasks,targets}
 }
 export function preferencesAfter(op,input,old,board) {
-  const pins=new Set(old.pins || []), moves={...old.moves}
+  const pins=new Set(old.pins || [])
   if(op==='pin') {
     if(!board.tasks.some(t=>t.id===input.id)) throw Error('Task not found')
     if(pins.has(input.id)) pins.delete(input.id)
     else pins.add(input.id)
-  } else if(op==='move') {
-    const bot=board.bots.find(b=>b.id===input.id)
-    if(!bot || (input.team!=='' && !board.teams.some(t=>t.id===input.team))) throw Error('Invalid bot or team')
-    if(input.team==='' || input.team===bot.defaultTeam) delete moves[bot.id]
-    else moves[bot.id]=input.team
   } else throw Error('Invalid action')
-  return {...old,pins:[...pins].slice(-300),moves}
+  return {...old,pins:[...pins].slice(-300)}
 }
 
 export function settings(input,old) {
@@ -62,7 +57,6 @@ export function settings(input,old) {
     if(key==='language' && validLanguage(value)) updated.language=value
     else if(['showCompleted','tasksExpanded','chartCollapsed'].includes(key) && typeof value==='boolean') updated[key]=value
     else if(key==='theme' && validTheme(value)) updated.theme=value
-    else if(key==='chartView' && ['departments','reporting'].includes(value)) updated.chartView=value
     else if(key==='ownerName' && typeof value==='string' && value.length<=40 && !/[\u0000-\u001f\u007f]/.test(value)) updated.ownerName=value.trim()
     else throw Error('Invalid setting')
   }

@@ -1,7 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {clean} from './data.mjs'
 import {sendToBot} from './delivery.mjs'
-import {reportingTree} from './organization.mjs'
 import {textRequest,textRows,projectText} from './organization-text.mjs'
 export {organizationTeams} from './organization-text.mjs'
 
@@ -12,17 +11,18 @@ const revision=({bots,teams,tree,prefs},mode)=>digest([
   teams.map(team=>[team.id,team.parent,team.name]),tree.revision
 ])
 
+const guidedRequest=input=>!!input.description || (input.mode!==undefined && input.mode!=='auto')
+
 export function makeOrganizationDraft(board,botId,signals,signalAvailable,nonce=randomUUID(),input={}) {
   const recipient=board.bots.find(bot=>bot.id===botId && !bot.paused)
   if(!recipient) throw Error('Bot unavailable')
   const memberKeys=new Map(board.bots.map((bot,i)=>[bot.id,`m${i+1}`]))
   const teamKeys=new Map(board.teams.filter(team=>team.id!=='other').map((team,i)=>[team.id,`d${i+1}`]))
-  const guided=input.mode!==undefined && input.mode!=='auto'
+  const guided=guidedRequest(input)
   const draft={id:nonce,botId,botName:recipient.name,state:'unknown',subject:`[Pulse ${nonce}] Organization draft`,
     revision:revision(board,guided),members:Object.fromEntries([...memberKeys].map(([id,key])=>[key,id])),
     departments:Object.fromEntries([...teamKeys].map(([id,key])=>[key,id]))}
-  if(guided)return textRequest(input,board,draft)
-  if(input.description)throw Error('Choose a chart for the description')
+  if(guided) return textRequest({...input,mode:input.mode===undefined?'organization':input.mode},board,draft)
   const rows=board.bots.map(bot=>[
     memberKeys.get(bot.id),bot.name,clean(bot.specialty,72),teamKeys.get(bot.team)??null,
     Object.hasOwn(board.tree.parents,bot.id) ? memberKeys.get(board.tree.parents[bot.id])??'owner' : null,
@@ -116,33 +116,18 @@ export function applyOrganizationDraft(draft,ids,board) {
   if(draft?.state!=='ready'||draft.revision!==revision(board,draft.mode)||!Array.isArray(ids)||!ids.length||ids.length>draft.rows.length||
     new Set(ids).size!==ids.length)throw Error('Refresh organization draft')
   const changes=new Map(draft.rows.map(row=>[row.id,row]))
-  if(draft.mode){
-    if(ids.length!==changes.size || !ids.every(id=>changes.has(id))) throw Error('Incomplete organization selection')
-    return projectText(draft,board).prefs
-  }
-  const reporting=new Map(Object.entries(board.prefs.reporting||{}))
-  const moves=new Map(Object.entries(board.prefs.moves||{}))
-  const localTeams=new Map((board.prefs.organizationTeams||[]).map(team=>[team.id,team]))
-  const known=new Set(board.teams.map(team=>team.id))
+  if(draft.mode && ids.length!==changes.size)throw Error('Incomplete organization selection')
+  const rows=[],known=new Set(board.teams.map(t=>t.id))
   for(const id of ids) {
     const row=changes.get(id)
-    if(!row) throw Error('Invalid selection')
-    if(row.team) {
-      if(!known.has(row.team))localTeams.set(row.team,{id:row.team,name:row.teamLabel,depth:0})
-      moves.set(id,row.team)
+    if(!row)throw Error('Invalid selection')
+    if(!draft.mode && row.team && !known.has(row.team)){
+      rows.push({kind:'department',id:row.team,name:row.teamLabel,target:null,created:true})
+      known.add(row.team)
     }
-    if(Object.hasOwn(row,'parent'))reporting.set(id,row.parent)
+    rows.push(row)
   }
-  if(new Set([...known,...localTeams.keys()].filter(id=>id!=='other')).size>64) throw Error('Too many departments')
-  const next={...board.prefs,reporting:Object.fromEntries(reporting),moves:Object.fromEntries(moves),
-    organizationTeams:[...localTeams.values()],organizationDraft:null}
-  const tree=reportingTree(board.bots,board.roles,next.reporting)
-  const expected=new Map(Object.entries(board.tree.parents))
-  for(const id of ids) if(Object.hasOwn(changes.get(id),'parent'))expected.set(id,changes.get(id).parent)
-  if(Object.keys(tree.parents).length!==expected.size || [...expected].some(([id,parent])=>tree.parents[id]!==parent)) {
-    throw Error('Invalid reporting chain')
-  }
-  return next
+  return {...projectText({rows},board).prefs,organizationDraft:null}
 }
 
 export async function changeOrganizationDraft(input,board,metadata,read,save,signal) {
@@ -151,7 +136,7 @@ export async function changeOrganizationDraft(input,board,metadata,read,save,sig
   if(input?.op==='start') {
     if(draft)throw Error('Review the existing organization draft')
     let signals=[],available=false
-    if(input.mode===undefined || input.mode==='auto') try {
+    if(!guidedRequest(input)) try {
       const bindings=metadata.bindings(board.bots)
       if(bindings.length) {signals=metadata.organizationSignals(bindings);available=true}
     } catch { /* Role evidence still applies. */ }

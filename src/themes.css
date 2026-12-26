@@ -3,7 +3,7 @@
 :root{
   --team-1:#67f6e0;--team-2:#9ec9ff;--team-3:#d0afff;
   --team-4:#ffc18c;--team-5:#ffaacb;--team-6:#c3f38a;
-  --report-rail:#83ceca;--team-rail:#8daec8;--unassigned-rail:#d4a45d;
+  --report-rail:#83ceca;--unassigned-rail:#d4a45d;
   --task-flash:#245057
 }
 :root[data-theme=paper]{
@@ -50,7 +50,7 @@
   --caution-border:color-mix(in srgb,var(--waiting) 55%,var(--tile));
   --switch-track:var(--sub);--switch-thumb:var(--on-accent);--switch-on:var(--mint);
   --dispatch:var(--working);--collaboration:var(--team-3);--message:var(--team-2);
-  --team-rail:var(--sub);--report-rail:var(--mint);--unassigned-rail:var(--waiting);
+  --report-rail:var(--mint);--unassigned-rail:var(--waiting);
   --canvas-glow:transparent;--grid-dot:color-mix(in srgb,var(--sub) 17%,transparent);
   --glow:color-mix(in srgb,var(--mint) 12%,transparent);
   --orbit:color-mix(in srgb,var(--working) 40%,transparent);--sweep:var(--text);

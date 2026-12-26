@@ -36,7 +36,7 @@ test('clean install, external profile reload and safe fallback use the same runn
   const read=board(()=>p)
   const clean=await read()
   assert.equal(clean.profile,'default')
-  assert.ok(clean.bots.every(b=>b.team==='other' && b.presets.length===2))
+  assert.ok(clean.bots.every(b=>clean.organization.members[b.id].team==='other' && b.presets.length===2))
   assert.equal(suggest('Translate',roster)[0].botId,'')
   assert.equal(suggest('Translation of the notes',roster)[0].botId,'1')
   assert.equal(suggest('North Star: pick this up',roster)[0].botId,'2')
@@ -46,12 +46,13 @@ test('clean install, external profile reload and safe fallback use the same runn
   assert.equal(custom.language,'de')
   assert.equal(custom.ownerName,'Sam')
   assert.equal(custom.showCompleted,false)
-  assert.deepEqual(custom.teams.map(t=>t.depth),[0,1,0])
-  assert.equal(custom.bots.find(b=>b.id==='1').team,'words')
+  assert.deepEqual(custom.organization.teams.map(t=>t.depth),[0,1,0])
+  assert.equal(custom.organization.members['1'].team,'words')
   assert.equal(custom.bots.find(b=>b.id==='2').presets.length,0)
   assert.deepEqual(suggest('Harbor;copy: more',roster,false,custom.planning).map(s=>s.botId),['1','1','2'])
   p=fallback('invalid')
-  assert.ok((await read()).bots.every(b=>!b.presets.length && b.team==='other'))
+  const invalid=await read()
+  assert.ok(invalid.bots.every(b=>!b.presets.length && invalid.organization.members[b.id].team==='other'))
 })
 test('profile validation rejects cycles, untrusted settings, invalid model options and dangling references',()=>{
   for(const change of [
@@ -131,13 +132,14 @@ function withUnits(){
 test('group and source nodes display only resolved lines without adding Bots or changing departments',async()=>{
   const profile=validate(withUnits())
   const live=await board(()=>profile)()
-  const {organization:tree}=live
+  const tree=reportingTree(roster,profile.roles,{},profile.units)
+  assert.deepEqual(live.organization.units,tree.units)
   assert.deepEqual(tree.parents,{'1':'2','2':null})
   assert.deepEqual(tree.titles,{'1':'Editor'})
   assert.deepEqual(tree.units.map(u=>[u.id,u.parent,u.members,u.kind]),[
     ['unit:studio','2',[],'group'],['unit:copydesk','unit:studio',['1'],'group'],['unit:feed','2',[],'source']])
   assert.equal(live.bots.length,2)
-  assert.equal(live.bots.find(b=>b.id==='1').team,'words')
+  assert.equal(live.organization.members['1'].team,'words')
   const change={op:'move',id:'1',revision:tree.revision}
   assert.throws(()=>reportingAfter({...change,parent:'unit:studio'},tree,roster))
   const moved=reportingAfter({...change,parent:null},tree,roster)

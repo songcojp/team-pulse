@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { promisify } from 'node:util'
 import {loadProfile} from './profile.mjs'
-import {reportingAfter,reportingTree} from './organization.mjs'
+import {organizationModel,readOrganizationPrefs,storeOrganizationPrefs,reportingTree} from './organization.mjs'
+import {editOrganization} from './organization-text.mjs'
 import {changeOrganizationDraft,organizationTeams,publicOrganizationDraft} from './organization-draft.mjs'
 import { botRows,mapAgents,preferencesAfter,local,settings,validTheme,historyRows } from './data.mjs'
 
@@ -58,6 +59,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   }
   const call=(name,params)=>orca.host.call(name,params)
   function organizationState(roster,config,prefs) {
+    prefs=readOrganizationPrefs(prefs)
     const teams=organizationTeams(config,prefs)
     const bots=botRows(roster.bots,prefs,{teams,roles:config.roles})
     return {prefs,teams,bots,roles:config.roles,units:config.units,tree:reportingTree(bots,config.roles,prefs.reporting,config.units)}
@@ -68,7 +70,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     return organizationState(roster,profile(),prefs||{})
   }
   async function saveOrganization(prefs) {
-    await orca.storage.set(KEY,prefs)
+    await orca.storage.set(KEY,storeOrganizationPrefs(prefs))
     orca.panels.post('board.changed',{})
   }
   async function source() {
@@ -80,7 +82,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     const config=profile()
     const prefs={...config.defaults,...await orca.storage.get(KEY)}
     const organization=organizationState(roster,config,prefs)
-    const {bots,teams,tree}=organization
+    const {bots}=organization
     try {matches=metadata.bindings(bots)} catch {matches=[]}
     for(const b of bots) {
       const match=matches.find(r=>r.id===b.id)
@@ -151,10 +153,10 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     try {missions=await center.snapshot(work)}
     catch {flags.partial=true}
     targets=next
-    last={at,teams,planning:config.planning,profile:config.state,bots,tasks:work,missions,error:null,...flags,language,
+    last={at,planning:config.planning,profile:config.state,bots:bots.map(({team,...bot})=>bot),tasks:work,missions,error:null,...flags,language,
       theme:validTheme(prefs.theme)?prefs.theme:'classic',
-      ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,chartView:prefs.chartView||'departments',
-      organization:tree,organizationDraft:publicOrganizationDraft(prefs.organizationDraft,organization),
+      ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,
+      organization:organizationModel(organization),organizationDraft:publicOrganizationDraft(prefs.organizationDraft,organization),
       showCompleted:prefs.showCompleted??true,tasksExpanded:prefs.tasksExpanded===true,...activity()}
     return last
   }
@@ -163,7 +165,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     catch {
       targets.clear()
       matches=[]
-      return {...(last || {at:0,teams:[],bots:[],tasks:[]}),partial:true,
+      return {...(last || {at:0,bots:[],tasks:[]}),partial:true,
         error:'unavailable',events:[],eventsAvailable:false,
         tasks:(last?.tasks || []).map(t=>({...t,canFocus:false}))}
     }
@@ -171,9 +173,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   orca.panels.handle('board.read',()=>serial(snapshot))
   orca.panels.handle('board.events',activity)
   orca.panels.handle('board.organization',input=>serial(async()=>{
-    const {bots,tree,prefs}=await currentOrganization()
-    const reporting=reportingAfter(input,tree,bots,prefs.reporting)
-    await saveOrganization({...prefs,reporting})
+    await saveOrganization(editOrganization(input,await currentOrganization()))
     return true
   }))
   orca.panels.handle('board.organizationDraft',(input,context)=>serial(async()=>{
@@ -226,7 +226,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     try {return await bind(input,last,read,metadata,profile)}
     finally {orca.panels.post('board.changed',{})}
   }))
-  for (const op of ['pin','move','settings']) orca.panels.handle('board.'+op,input=>serial(async()=>{
+  for (const op of ['pin','settings']) orca.panels.handle('board.'+op,input=>serial(async()=>{
     if(!last) await source()
     const old=await orca.storage.get(KEY)||{}
     const prefs=op==='settings'?settings(input,old):preferencesAfter(op,input,old,last)

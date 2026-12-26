@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "pulse",
   "name": "Team Pulse",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Owner command center, Bot organization, items and subtasks · 目标派工、汇报验收、组织架构与任务追踪",
   "engines": {
     "orca": ">=1.4.323"
@@ -62,18 +62,18 @@
   ],
   "cover": {
     "path": "docs/organization.png",
-    "alt": "Team Pulse 组织架构全景，按部门展示 Bot、模型与当前任务"
+    "alt": "Team Pulse 组织架构全景，展示 Bot、直属上级与当前任务"
   },
   "screenshots": [
     {
       "path": "docs/reporting.png",
-      "alt": "汇报层级视图按直属上级排列 Bot，并显示成员职责",
-      "caption": "切换到汇报层级，查看每位成员的直属上级"
+      "alt": "统一组织图中的团队分组和直属上级",
+      "caption": "按部门筛选成员，保留汇报路径"
     },
     {
       "path": "docs/reporting-edit.png",
-      "alt": "汇报关系编辑器显示成员、上级选择框和初始化按钮",
-      "caption": "初始化组织图，拖拽或选择成员的上级"
+      "alt": "架构编辑器显示成员、上级和部门选择框",
+      "caption": "拖拽调整上级，或一次保存上级和部门"
     },
     {
       "path": "docs/command.png",

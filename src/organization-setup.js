@@ -1,11 +1,11 @@
-export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,reportName,context}) {
+export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,reportName,onApplied,context}) {
   const dialog = $('draftDialog'), picker = $('draftBot'), rows = $('draftRows')
   const all = $('draftAll'), selected = new Set()
-  const mode = $('draftMode'), description = $('draftDescription'), tree = $('draftTree')
+  const description = $('draftDescription'), tree = $('draftTree')
   const request = $('draftRequest')
   let showTree = true
   let busy = '', failed = false, currentId, chosen, notice = ''
-  const guided = value => value==='reporting' || value==='departments'
+  const guided = value => ['organization','reporting','departments'].includes(value)
 
   function preview(items) {
     renderInto('draftTree',items.map(({kind,name,depth,changed})=>{
@@ -16,10 +16,10 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
   }
 
   function render() {
-    const {data,bots,teams,parents} = context()
+    const {data,bots,teams,parents,saving} = context()
     const draft = data.organizationDraft
     const entry = $('organizationSetup')
-    entry.disabled = !bots.size && !draft
+    entry.disabled = saving || !bots.size && !draft
     entry.classList.toggle('hasDraft',!!draft)
     entry.textContent = t(draft ? 'draftResume' : 'draftTitle')
     if (draft?.id !== currentId) {
@@ -36,7 +36,7 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
 
     const active = [...bots.values()].filter(b=>!b.paused)
     const choose = !draft && !failed
-    const text = guided(draft ? draft.mode : mode.value)
+    const text = draft ? guided(draft.mode) : !!description.value.trim()
     if (choose && chosen===undefined) {
       const name = data.planning?.names?.[data.planning.coordinator]
       const matches = active.filter(b=>b.name===name)
@@ -51,14 +51,13 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     $('draftChoose').hidden = $('draftStart').hidden = !choose
     if (choose) setOptions('draftBot',option('',t('chooseBot'))+active.map(b=>option(b.id,b.name)).join(''),chosen)
     picker.disabled = blocked || !active.length
-    mode.disabled = description.disabled = blocked
-    $('draftPrompt').hidden = !text
-    description.placeholder = t(mode.value==='reporting' ? 'draftReportExample' : 'draftTeamExample')
+    description.disabled = blocked
+    description.placeholder = t('draftExample')
     $('draftCount').textContent = description.value.length+' / 4000'
-    $('draftStart').disabled = blocked || !chosen || text && (!description.value.trim() || description.value.length>4000)
+    $('draftStart').disabled = blocked || !chosen || description.value.length>4000
     request.hidden = !draft || !text
     if (!request.hidden) {
-      request.querySelector('summary').textContent = t(draft.mode==='reporting' ? 'draftReporting' : 'draftDepartments')
+      request.querySelector('summary').textContent = t('draftRequest')
       if (request.querySelector('p').textContent!==draft.description) request.querySelector('p').textContent = draft.description
     }
     $('draftRevise').hidden = !text || !(ready || stale)
@@ -125,7 +124,7 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     if (op==='start') {
       if ($('draftStart').disabled) return
       input.botId = chosen
-      if (guided(mode.value)) Object.assign(input,{mode:mode.value,description:description.value.trim()})
+      if (description.value.trim()) Object.assign(input,{mode:'organization',description:description.value.trim()})
     }
     if (op==='apply' || op==='discard') input.draftId = currentId
     if (op==='apply') {
@@ -138,9 +137,11 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     try {
       const result = await pulse.organizationDraft(input)
       failed = op==='start' && !result
-      if (op==='apply' && !result) notice = 'draftApplied'
+      if (op==='apply' && !result) {
+        notice = 'draftApplied'
+        onApplied()
+      }
       if ((op==='apply' || op==='discard') && !result) {
-        mode.value = revise ? draft.mode : 'auto'
         description.value = revise ? draft.description : ''
         if (revise) chosen = draft.botId
         else if (op==='discard' || guided(draft.mode)) dialog.close()
@@ -165,7 +166,7 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
   }
   $('draftClose').onclick = () => dialog.close()
   picker.onchange = () => { chosen = picker.value; render() }
-  mode.onchange = description.oninput = render
+  description.oninput = render
   $('draftSeeTree').onclick = () => { showTree = true; render() }
   $('draftSeeChanges').onclick = () => { showTree = false; render() }
   rows.onchange = ({target}) => {

@@ -80,7 +80,8 @@ export function validate(profile){
   shape(routing.allow,[...names.keys()])
   for(const options of Object.values(routing.allow))
     check(list(options,128) && unique(options) && options.every(id=>models.has(id)),'model references')
-  const {version,...defaults}=preferences
+  // Ignore the retired chart selector in existing linked profiles.
+  const {version,chartView,...defaults}=preferences
   if(Object.keys(defaults).length)settings(defaults,{})
   return {state:'linked',teams:[...sorted,{id:'other',depth:0}],roles,units,routing,defaults,
     planning:{...projects,names:Object.fromEntries(names)}}

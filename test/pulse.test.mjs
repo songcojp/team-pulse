@@ -25,9 +25,9 @@ const b={id:'b',name:'21 Interface Design',agent:'codex',model:'gpt-6.3-astra',e
 const bots=[a,b].map(bot=>({...bot,presets:presets(bot)}))
 test('settings persist through moves and pins, unknown settings are rejected',()=>{
   const prefs=settings({language:'en'},settings({showCompleted:false},{pins:['x']}))
-  const moved=preferencesAfter('move',{id:'a',team:'design'},prefs,{bots,teams:profile.teams})
+  const moved={...prefs,organization:{members:{a:{team:'design'}}}}
   assert.deepEqual(preferencesAfter('pin',{id:'x'},moved,{tasks:[{id:'x'}]}),
-    {language:'en',showCompleted:false,pins:[],moves:{a:'design'}})
+    {language:'en',showCompleted:false,pins:[],organization:moved.organization})
   for(const v of [null,{language:'xx'},{showCompleted:'true'},{command:'x'},{}]) assert.throws(()=>settings(v,{}))
 })
 test('history retains closed chats, correct order and task titles without prompt fields',()=>{

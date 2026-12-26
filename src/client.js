@@ -79,7 +79,6 @@ window.pulse={
   subscribe(callback){watchers.add(callback);if(latest) callback(latest);else refresh()
     return ()=>watchers.delete(callback)},
   refresh,
-  async move(id,team){await request('move',{id,team});await refresh()},
   async pin(id){await request('pin',{id});await refresh()},
   focus(id){return request('focus',{id})}
 }

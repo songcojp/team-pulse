@@ -45,7 +45,7 @@
   const t = (key, values = {}) => (words[locale][key] ?? words.en[key] ?? '')
     .replace(/\{(\w+)\}/g, (_,name) => String(values[name] ?? ''))
   const chooseLocale = () => resolveLanguage(language,navigator.language)
-  let orgIds=[], departments=new Map()
+  let orgIds=[]
   const teamName = (id,name) => id==='other' ? t('ungrouped')
     : typeof name==='object' ? name?.[locale] || name?.en || id : name || id || t('other')
   const time = at => {
@@ -114,8 +114,9 @@
 
   function indexData() {
     teams = new Map()
-    departments = new Map(data.teams.map(group=>[group.id,group]))
-    orgIds = [...departments.keys()].filter(id=>id!=='other')
+    const members = data.organization?.members
+    reporting.parents = new Map(members ? [] : Object.entries(data.organization?.parents || {}))
+    orgIds = data.teams.map(group=>group.id).filter(id=>id!=='other')
     teamColors = new Map()
     bots = new Map()
     assignments = new Map()
@@ -124,7 +125,9 @@
       teams.set(id,teamName(id,group.name))
     }
     for (const member of data.bots) {
-      const b = {...member,id:keyOf(member.id),team:keyOf(member.team) || 'other'}
+      const id = keyOf(member.id), assignment = members?.[id]
+      if (assignment && Object.hasOwn(assignment,'parent')) reporting.parents.set(id,assignment.parent)
+      const b = {...member,id,team:keyOf(assignment?.team ?? member.team) || 'other'}
       bots.set(b.id,b)
       if (!teams.has(b.team)) teams.set(b.team,teamName(b.team))
     }
@@ -139,10 +142,9 @@
       assignments.get(id).push(task)
     }
     for (const jobs of assignments.values()) jobs.sort(latestFirst)
-    reporting.parents = new Map(Object.entries(data.organization?.parents || {}))
     if (reporting.revision !== data.organization?.revision) {
       if (!reporting.saving && (reporting.member || reporting.drag)) {
-        reporting.member = ''
+        resetEdits('')
         cancelReportDrag()
         reportNotice('reportChanged','error')
       }
@@ -193,7 +195,7 @@
     }).join(''))
   }
 
-  // The graph uses one shared coordinate system for cards, team rails and event paths.
+  // The graph uses one shared coordinate system for cards, reporting lines and event paths.
   const graph = {
     x:0,y:0,scale:1,width:0,height:0,mode:'auto',signature:'',
     positions:new Map(),nodes:new Map(),rails:[],events:[],seen:new Map(),
@@ -225,20 +227,13 @@
 
   function fit(mode = 'fit') {
     const g = graph
-    if (mode === 'fit' && org.narrow && org.open) {
-      org.open = ''
-      g.mode = 'fit'
-      layout()
-      return
-    }
     g.mode = mode
     if (!g.width || !g.height) return transform()
     const w = viewport.clientWidth, h = viewport.clientHeight
     const fitted = Math.min(w / g.width,h / g.height)
     g.min = Math.max(.02,Math.min(.25,fitted * .65))
     const reading = Math.min(1.15,w/g.width)
-    g.scale = mode === 'auto' && org.narrow && org.open ? reading : Math.min(1.18,fitted)
-    if (mode==='auto' && isReporting() && org.mode!=='full') g.scale = reading
+    g.scale = mode==='auto' && org.mode!=='full' ? reading : Math.min(1.18,fitted)
     g.scale = clamp(g.scale,g.min,g.max)
     g.x = (w - g.width * g.scale) / 2
     g.y = Math.max(0,(h - g.height * g.scale) / 2)
@@ -258,13 +253,6 @@
   }
 
   function revealNode(id) {
-    const department = bots.get(id)?.team
-    if (org.narrow && department && org.open !== department) {
-      org.open = department
-      graph.mode = 'auto'
-      layout()
-      orgFocus(department)
-    }
     const p = graph.positions.get(id)
     if (!p) return
     const g = graph, margin = 10
@@ -297,17 +285,15 @@
     return `${d} L${clean.at(-1).join(' ')}`
   }
 
-  const orgName = id => teams.get(id) || t('other')
   const orgOwnerName = () => orgPrefs.ownerName || t('owner')
   const org = {
-    narrow:false,open:'',headers:new Map(),owner:null,bridge:0,
+    owner:null,bridge:0,
     mode:pulse?.isBoard ? 'full' : 'auto'
   }
 
   $('chartMode').value = org.mode
   $('chartMode').addEventListener('change',e => {
     org.mode = e.target.value
-    org.open = ''
     graph.mode = 'auto'
     graph.signature = ''
     layout()
@@ -317,20 +303,19 @@
   function routeBetween(from,to,offset = 0) {
     const a = graph.positions.get(from), b = graph.positions.get(to)
     if (!a || !b) return null
-    const side = org.narrow ? 1 : -1
-    const port = p => [p.x + (side > 0 ? p.w : 0),p.y+p.h/2+offset]
+    const port = p => [p.x,p.y+p.h/2+offset]
     const [sx,sy] = port(a), [tx,ty] = port(b)
-    const lane = (x,p) => isReporting() ? p.lane+offset : x + side*(12+offset)
+    const lane = p => p.lane+offset
     let points
     if (a === b || (sx === tx && sy === ty)) {
-      points = [[sx,sy-9],[lane(sx,a),sy-9],[lane(sx,a),sy+9],[sx,sy+9]]
-    } else if (org.narrow || a.col === b.col) {
-      const x = org.narrow ? graph.width-10+offset : lane(sx,a)
+      points = [[sx,sy-9],[lane(a),sy-9],[lane(a),sy+9],[sx,sy+9]]
+    } else if (a.col === b.col) {
+      const x = lane(a)
       points = [[sx,sy],[x,sy],[x,ty],[tx,ty]]
     } else {
       const y = org.bridge+offset
-      points = [[sx,sy],[lane(sx,a),sy],[lane(sx,a),y],
-        [lane(tx,b),y],[lane(tx,b),ty],[tx,ty]]
+      points = [[sx,sy],[lane(a),sy],[lane(a),y],
+        [lane(b),y],[lane(b),ty],[tx,ty]]
     }
     const end = points.at(-1)
     return {d:roundedPath(points),tx:end[0],ty:end[1],destination:b}
@@ -342,72 +327,12 @@
     })
   }
 
-  function orgFocus(id) {
-    const p = org.headers.get(id)?.box
-    if (!p) return
-    const g = graph
-    g.mode = 'manual'
-    g.scale = Math.min(1.15,viewport.clientWidth/g.width)
-    g.x = (viewport.clientWidth-g.width*g.scale)/2
-    g.y = 12-p.y*g.scale
-    constrain()
-  }
-
-  function orgDrill(id) {
-    org.open = org.open === id ? '' : id
-    graph.mode = 'auto'
-    layout()
-    if (org.open) orgFocus(id)
-    else fit('auto')
-    org.headers.get(id)?.focus({preventScroll:true})
-  }
-
-  viewport.addEventListener('click',e => {
-    const el = e.target.closest('.orgTeam')
-    if (!el || !org.narrow) return
-    e.stopPropagation()
-    orgDrill(el.dataset.department)
-  })
-
-  viewport.addEventListener('keydown',e => {
-    if (e.key === 'Escape' && org.narrow && org.open && !selected) {
-      e.preventDefault()
-      e.stopPropagation()
-      orgDrill(org.open)
-    }
-  })
-
   function layout() {
     const g = graph, w = viewport.clientWidth, h = viewport.clientHeight
     if (!w || !h) return
-    const reports = isReporting()
     const columns = org.mode==='compact' ? 1 : org.mode==='full' ? 6 : clamp(Math.floor(w/226),1,6)
-    const narrow = !reports && (org.mode === 'compact' ||
-      (org.mode === 'auto' && w < 1012))
-    const groups = new Map(orgIds.map(id => [id,[]]))
-    for (const id of teams.keys()) {
-      if (!groups.has(id)) groups.set(id,[])
-    }
-    for (const b of bots.values()) {
-      if (!groups.has(b.team)) groups.set(b.team,[])
-      groups.get(b.team).push(b)
-    }
-    for (const [id,list] of groups) {
-      if (!list.length && !orgIds.includes(id)) groups.delete(id)
-    }
-    if (reports) groups.clear()
-    const changedMode = org.narrow !== narrow || reports !== viewport.classList.contains('reporting')
-    org.narrow = narrow
-    if (!narrow || !groups.has(org.open) || !bots.size) org.open = ''
-    if (changedMode) {
-      g.mode = 'auto'
-      if (narrow && selected) org.open = bots.get(selected)?.team || ''
-    }
-    const signature = JSON.stringify([locale,narrow,org.open,reports && [columns,reporting.revision,[...bots.keys()]],
-      [...groups].map(([id,list]) => [id,orgName(id),departments.get(id)?.parent,teamColors.get(id),list.map(b => b.id)])])
-    for (const [id,el] of org.headers) {
-      el.setAttribute('aria-pressed',String(narrow ? org.open === id : team === id))
-    }
+    const signature = JSON.stringify([locale,columns,reporting.revision,
+      [...bots.values()].map(b=>[b.id,teamColors.get(b.team)])])
     if (g.signature === signature) {
       if (g.mode === 'manual') constrain()
       else fit(g.mode)
@@ -422,26 +347,15 @@
     g.positions.clear()
     g.rails = []
     $('effects').replaceChildren()
-    viewport.classList.toggle('orgCompact',narrow)
-    viewport.classList.toggle('reporting',reports)
     const map = $('map')
     const order = []
     const rail = (from,to,color,points) =>
       g.rails.push({from,to,color,d:roundedPath(points)})
-    const pitch = 248, pad = 12, gap = 10
-    const count = groups.size
-    const rows = Math.max(0,...[...groups.values()].map(list => list.length))
-    const levels = Math.max(0,...data.teams.map(t=>t.depth || 0))
-    const units = reports && data.organization?.units || []
-    const tree = reports && bots.size ? pulse.reportLayout([...bots.keys()],reporting.parents,columns,units) : null
+    const units = data.organization?.units || []
+    const tree = pulse.reportLayout([...bots.keys()],reporting.parents,columns,units)
     viewport.classList.toggle('grouped',!!units.length)
-    const width = tree ? tree.width : narrow ? 312+levels*16 : count*pitch+pad*2
-    const owner = tree ? tree.positions.get(null) : {x:width/2-92,y:12,w:184,h:48}
-    const center = width/2
-    const rootY = owner.y+owner.h
-    const teamY = 96, teamH = 54, firstY = 176+levels*82
-    org.bridge = tree ? rootY+16 : firstY-13
-    let cursor = 80, col = 0
+    const owner = tree.positions.get(null)
+    org.bridge = owner.y+owner.h+16
 
     if (!org.owner) {
       org.owner = document.createElement('button')
@@ -461,16 +375,9 @@
     if (bots.size) order.push(org.owner)
     else org.owner.remove()
 
-    for (const [id,el] of org.headers) {
-      if (!groups.has(id) || !bots.size) {
-        el.remove()
-        org.headers.delete(id)
-      }
-    }
-
     $('unassignedRoot')?.remove()
     all('#map .reportUnit').forEach(el => el.remove())
-    if (tree) {
+    if (bots.size) {
       for (const [id,box] of tree.positions) {
         if (id===null) continue
         if (id===undefined) {
@@ -482,7 +389,8 @@
           continue
         }
         if (box.unit) {
-          const {name,kind} = box.unit
+          const {kind,team} = box.unit
+          const name = teams.get(team) || box.unit.name
           const heading = document.createElement('div')
           heading.dataset.unit = id
           heading.className = 'reportUnit '+kind
@@ -494,7 +402,6 @@
           continue
         }
         const node = g.nodes.get(id)
-        node.hidden = false
         g.positions.set(id,box)
         orgPlace(node,box)
         order.push(node)
@@ -504,79 +411,11 @@
         rail(from===undefined ? 'unassigned' : from ?? 'owner',to,color,points)
       }
     }
-    if (bots.size) for (const [id,list] of groups) {
-      const color = teamColors.get(id) || colors[col%colors.length]
-      const left = pad+col*pitch
-      const {parent,depth=0} = departments.get(id)||{}
-      const ancestor = parent && org.headers.get(parent)?.box
-      const indent=depth*16
-      const box = narrow
-        ? {x:30+indent,y:cursor,w:260,h:52,col}
-        : {x:left+4,y:teamY+depth*82,w:236,h:teamH,col}
-      const cx = box.x+box.w/2, cy = box.y+box.h/2
-      let el = org.headers.get(id)
-      if (!el) {
-        el = document.createElement('button')
-        el.type = 'button'
-        el.className = 'orgTeam'
-        el.dataset.department = id
-        el.dataset.key = `department-${id}`
-        org.headers.set(id,el)
-      }
-      el.box = box
-      el.style.setProperty('--c',color)
-      el.setAttribute('aria-pressed',String(narrow ? org.open === id : team === id))
-      if (narrow) {
-        delete el.dataset.team
-        el.setAttribute('aria-expanded',String(org.open === id))
-      } else {
-        el.dataset.team = id
-        el.removeAttribute('aria-expanded')
-      }
-      el.innerHTML = `<strong>${esc(orgName(id))}</strong><span class="orgCount">${list.length}</span>`
-      el.title = `${orgName(id)} · ${list.length}`
-      orgPlace(el,box)
-      order.push(el)
-      if(ancestor){
-        const x=ancestor.x+ancestor.w/2, bottom=ancestor.y+ancestor.h
-        const elbow=box.y-14
-        rail('team:'+parent,'team:'+id,color,narrow
-          ? [[ancestor.x,ancestor.y+ancestor.h/2],[box.x-22,ancestor.y+ancestor.h/2],[box.x-22,cy],[box.x,cy]]
-          : [[x,bottom],[x,elbow],[cx,elbow],[cx,box.y]])
-      }else rail('owner',`team:${id}`,'var(--team-rail)',narrow
-        ? [[center,rootY],[center,69],[14,69],[14,cy],[box.x,cy]]
-        : [[center,rootY],[center,78],[cx,78],[cx,box.y]])
-      if (narrow) cursor += box.h+gap
-
-      for (const [row,b] of list.entries()) {
-        const node = g.nodes.get(b.id)
-        const folded = narrow && org.open !== id
-        node.hidden = folded
-        order.push(node)
-        if (folded) {
-          g.positions.set(b.id,box)
-          continue
-        }
-        const p = narrow
-          ? {x:52+indent,y:cursor,w:238,h:86,row,col}
-          : {x:left+22,y:firstY+row*96,w:218,h:86,row,col}
-        g.positions.set(b.id,p)
-        orgPlace(node,p)
-        const spine = p.x-14, mid = p.y+p.h/2
-        const start = box.y+box.h
-        rail(`team:${id}`,b.id,color,[
-          [spine,start],[spine,mid],[p.x,mid]
-        ])
-        if (narrow) cursor += p.h+gap
-      }
-      col++
-    }
-
     for (let i=0;i<order.length;i++) {
       if (map.children[i] !== order[i]) map.insertBefore(order[i],map.children[i] || null)
     }
-    g.width = bots.size ? width : 0
-    g.height = !bots.size ? 0 : tree ? tree.height : narrow ? cursor+4 : firstY+rows*96+4
+    g.width = bots.size ? tree.width : 0
+    g.height = bots.size ? tree.height : 0
     world.style.width = `${g.width}px`
     world.style.height = `${g.height}px`
     for (const id of ['lines','effects']) {
@@ -600,7 +439,6 @@
     if (focus?.isConnected && map.contains(focus) && !focus.hidden && focus !== document.activeElement) {
       focus.focus({preventScroll:true})
     }
-    if (changedMode && selected) revealNode(selected)
   }
 
   function scheduleLayout() {
@@ -617,8 +455,8 @@
     for (const [id,node] of graph.nodes) {
       if (!bots.has(id)) { node.remove(); graph.nodes.delete(id) }
     }
-    const reports = isReporting(), counts = new Map()
-    if (reports) for (const id of reporting.parents.values()) counts.set(id,(counts.get(id)||0)+1)
+    const counts = new Map()
+    for (const id of reporting.parents.values()) counts.set(id,(counts.get(id)||0)+1)
     for (const b of bots.values()) {
       let node = graph.nodes.get(b.id)
       if (!node) {
@@ -640,8 +478,8 @@
       const parent = reporting.parents.get(b.id)
       const relationship = parent===undefined ? t('unassigned') : t('reportsTo')+' '+reportName(parent)
       const count = counts.get(b.id)
-      const title = reports && data.organization?.titles?.[b.id]
-      const label = [title,b.name,b.specialty,teams.get(b.team),reports && relationship,
+      const title = data.organization?.titles?.[b.id]
+      const label = [title,b.name,b.specialty,teams.get(b.team),relationship,
         count && t('directReports',{count}),model,t(s),task].filter(Boolean).join(' · ')
       node.classList.add('node')
       node.classList.toggle('dim',!memberMatches(b))
@@ -662,7 +500,7 @@
       const html = `<span class="disc">${esc(badge)}</span>
         ${count ? `<span class="reportCount" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v5m-5 6V7h10v6M8 7v6"/></svg>${count}</span>` : ''}
         <span class="nodeName">${esc(name || t('unknownMember'))}</span>
-        <span class="nodeMeta"><span class="cut flex ${reports ? 'role' : 'mono'}">${esc(reports ? b.specialty || teams.get(b.team) : model)}</span>${status(s)}</span>
+        <span class="nodeMeta"><span class="cut flex role">${esc(b.specialty || teams.get(b.team))}</span>${status(s)}</span>
         <span class="nodeTask${current ? '' : ' quiet'}"><span class="cut flex">${esc(task)}</span>
         ${active.length > 1 ? `<small>+${active.length-1}</small>` : ''}</span>`
       if (node.previousMarkup !== html) {
@@ -719,9 +557,10 @@
 
   function renderTraffic() {
     const available = data.eventsAvailable && !data.error
+    $('hint').hidden = reporting.editing && !graph.previewing && available
     $('trafficTitle').textContent = available ? t('traffic',{count:graph.events.length}) : t('unavailable')
     $('hint').textContent = graph.previewing ? t(reduce.matches ? 'staticPreview' : 'previewing') :
-      !available && received ? t('unavailable') : t(isReporting() ? 'reportHint' : 'graphHint')
+      !available && received ? t('unavailable') : t('reportHint')
     $('preview').querySelector('span').textContent = t(graph.previewing ? 'replay' : 'preview')
     const html = [...graph.events].reverse().map(event => {
       const from = bots.get(event.from)?.name || t('unknownMember')
@@ -880,7 +719,7 @@
       const drag = reporting.drag
       if (e.type==='pointerup' && suppressClick) {
         updateReportDrag(e)
-        if (drag.target) void changeReporting('move',drag.id,drag.target.dataset.bot ?? null)
+        if (drag.target) void changeReporting('move',drag.id,{parent:drag.target.dataset.bot ?? null})
       }
       cancelReportDrag()
     }
@@ -930,7 +769,7 @@
     e.preventDefault()
   })
   viewport.addEventListener('focusin',e => {
-    if (e.target.matches('.orgTeam:focus-visible,.orgOwner:focus-visible')) {
+    if (e.target.matches('.orgOwner:focus-visible')) {
       const p = e.target.box
       const top = graph.y+p.y*graph.scale
       const bottom = top+p.h*graph.scale
@@ -1000,19 +839,12 @@
     </article>`
   }
 
-  function moveOptions(b) {
-    const defaultName = teams.get(keyOf(b.defaultTeam)) || t('defaultTeam')
-    return option('',t('restore',{team:defaultName})) + options()
-  }
-
   function memberMarkup(b) {
     const id = esc(b.id)
     return `<details class="member" data-member="${id}" ${expanded.has(`member:${b.id}`) ? 'open' : ''}>
       <summary data-key="member-${id}"><span class="flex">${esc(b.name || t('unknownMember'))}</span>${status(activity(b),true)}</summary>
       <small>${esc(teams.get(b.team))}</small>
       <div class="info">${esc(b.specialty)}<div class="quiet">${esc([b.agent,b.model].filter(Boolean).join(' · ') || t('noModel'))}</div></div>
-      <label class="field">${t('move')}<select data-key="move-${id}" data-move="${id}"
-        ${busy.has(`move:${b.id}`) ? 'disabled' : ''}>${moveOptions(b)}</select></label>
       <button class="link" data-bot="${id}" data-key="details-${id}">${t('memberDetails')}</button>
       <button class="link" data-chat="${id}">${t('chat')}</button>
     </details>`
@@ -1056,12 +888,6 @@
       html = empty(t(message[0]),t(message[1]))
     }
     renderInto('list',html)
-    if (view === 'members') {
-      for (const select of all('#list [data-move]')) {
-        const b = bots.get(select.dataset.move)
-        if (b && !busy.has(`move:${b.id}`)) select.value = b.team
-      }
-    }
   }
 
   let draft = null, bindingResult = '', historyRequest = 0
@@ -1152,9 +978,6 @@
     renderInto('profileMeta',`${status(activity(b),true)}<span class="flex">${esc(teams.get(b.team))}</span>`)
     $('specialty').textContent = b.specialty || ''
     $('specialty').hidden = !b.specialty
-    $('moveTeam').dataset.move = b.id
-    $('moveTeam').disabled = busy.has(`move:${b.id}`)
-    setOptions('moveTeam',moveOptions(b),b.team)
     renderBinding(b)
     const active = jobsOf(b.id).filter(isActive).sort(taskOrder)
     $('activeTitle').textContent = t('activeTasks',{count:active.length})
@@ -1273,7 +1096,7 @@
     received = true
     data = {
       ...next,
-      teams:Array.isArray(next.teams) ? next.teams : [],
+      teams:Array.isArray(next.organization?.teams) ? next.organization.teams : Array.isArray(next.teams) ? next.teams : [],
       bots:Array.isArray(next.bots) ? next.bots : [],
       tasks:Array.isArray(next.tasks) ? next.tasks : [],
       events:Array.isArray(next.events) ? next.events : []
@@ -1283,7 +1106,6 @@
     if (!preferences.has('ownerName')) {
       orgPrefs.ownerName = typeof data.ownerName === 'string' ? data.ownerName.trim().slice(0,40) : ''
     }
-    if (!preferences.has('chartView')) orgPrefs.chartView = data.chartView==='reporting' ? 'reporting' : 'departments'
     if (!preferences.has('chartCollapsed')) {
       const nextClosed = data.chartCollapsed === true
       if (nextClosed !== orgPrefs.chartCollapsed) peekChart = false
@@ -1395,15 +1217,11 @@
     try {
       if (!pulse) throw new Error()
       await pulse[method](...args)
-      if (method === 'move') {
-        if (team && !botFilter) team = ''
-        announce('movedNotice')
-      }
       if (method === 'pin') announce('pinnedNotice')
     } catch {
       if (method === 'refresh' || !pulse) syncLost = true
       failure = !pulse ? 'disconnected' : ({
-        refresh:'refreshError',move:'moveError',pin:'pinError',
+        refresh:'refreshError',pin:'pinError',
         focus:'focusError',chat:'chatError',openBoard:'openBoardError'
       })[method] || 'failed'
     } finally {
@@ -1425,11 +1243,9 @@
 
   function revealMatch() {
     if (folded()) return
-    if (!org.narrow && !isReporting()) return
-    if (!team && !state && !q && !botFilter) return fit(isReporting() ? 'auto' : 'fit')
+    if (!team && !state && !q && !botFilter) return fit('auto')
     const id = [...graph.positions.keys()].find(id => memberMatches(bots.get(id)))
     if (id) revealNode(id)
-    else if (team && org.headers.has(team) && org.open !== team) orgDrill(team)
   }
 
   $('search').addEventListener('input',e => {
@@ -1459,8 +1275,6 @@
       bindingResult = ''
       renderBinding(b)
       if (draft) $('confirmation').scrollIntoView({block:'nearest'})
-    } else if ('move' in el.dataset) {
-      void act('move',el.dataset.move,el.value)
     }
   })
 
@@ -1584,9 +1398,6 @@
     if ('state' in d) {
       state = state === d.state ? '' : d.state
       view = 'tasks'
-    } else if ('team' in d) {
-      team = team === d.team ? '' : d.team
-      botFilter = ''
     } else if ('view' in d) view = d.view
     else return
     render()
@@ -1765,11 +1576,10 @@
   }
   $('collabRefresh').onclick = loadRecords
 
-  const orgPrefs = {ownerName:'',chartCollapsed:false,chartView:'departments'}
-  const reporting = {parents:new Map(),revision:'',editing:false,member:'',parent:null,saving:false,drag:null,notice:''}
-  const isReporting = () => orgPrefs.chartView==='reporting'
+  const orgPrefs = {ownerName:'',chartCollapsed:false}
+  const reporting = {parents:new Map(),revision:'',editing:false,member:'',parent:undefined,team:'',saving:false,drag:null,notice:''}
   const reportName = id => id===null ? orgOwnerName() : data.organization?.titles?.[id] || bots.get(id)?.name || id
-  const canEdit = () => !!(reporting.revision && bots.size && !data.error && !preferences.has('chartView'))
+  const canEdit = () => !!(reporting.revision && bots.size && !data.error)
   function reportNotice(key,style='') {
     reporting.notice = key
     $('reportStatus').className = style
@@ -1783,35 +1593,49 @@
     }
     return false
   }
+  function teamOptions(member) {
+    const name = teams.get(keyOf(member.defaultTeam)) || t('defaultTeam')
+    return option('',t('restore',{team:name})) + options()
+  }
+  function resetEdits(id) {
+    reporting.member = id
+    reporting.parent = reporting.parents.get(id)
+    reporting.team = bots.get(id)?.team || ''
+  }
+  function pendingChanges() {
+    const {member,parent,team,parents} = reporting
+    const changes = {}
+    if (parent!==parents.get(member)) changes.parent = parent===undefined ? false : parent
+    if (team!==bots.get(member)?.team) changes.team = team
+    return changes
+  }
   function renderReporting() {
     const r = reporting
-    if (!isReporting() || folded() || !bots.size) {
+    if (folded() || !bots.size && !data.organizationDraft) {
       r.editing = false
-      r.member = ''
+      resetEdits('')
       cancelReportDrag()
     }
-    for (const button of all('[data-chart-view]')) {
-      button.setAttribute('aria-pressed',String(button.dataset.chartView===orgPrefs.chartView))
-      button.disabled = !received || preferences.has('chartView') || r.saving
-    }
-    $('editReporting').hidden = !isReporting()
-    $('editReporting').disabled = (!canEdit() && !r.editing) || r.saving
+    $('editReporting').classList.toggle('hasDraft',!!data.organizationDraft && !r.editing)
+    $('editReporting').disabled = (!canEdit() && !r.editing && !data.organizationDraft) || r.saving
     $('editReporting').textContent = t(r.editing ? 'finishReporting' : 'editReporting')
     $('editReporting').setAttribute('aria-pressed',String(r.editing))
     $('reportEditor').hidden = !r.editing
     viewport.classList.toggle('editing',r.editing)
-    $('graphHelp').textContent = t(!isReporting() ? 'graphHelp' : r.editing ? 'editReportHint' : 'reportHint')
+    $('graphHelp').textContent = t(r.editing ? 'editReportHint' : 'graphHelp')
     if (!r.editing) return
     const disabled = !canEdit() || r.saving
     const count = [...bots.keys()].filter(id=>!r.parents.has(id) && !data.organization?.reserved?.includes(id)).length
     const options = [...bots.keys()].map(id => option(id,reportName(id))).join('')
     setOptions('reportMember',option('',t('chooseBot'))+options,r.member)
-    setOptions('reportParent',option('',orgOwnerName())+[...bots.keys()].map(id=>
-      option(id,reportName(id),!!r.member && createsCycle(r.member,id))).join(''),r.parent ?? '')
+    const member = bots.get(r.member)
+    const parent = r.parent===undefined ? 'unassigned' : r.parent ?? ''
+    setOptions('reportParent',option('unassigned',t('unassigned'))+option('',orgOwnerName())+[...bots.keys()].map(id=>
+      option(id,reportName(id),!!member && createsCycle(r.member,id))).join(''),parent)
+    setOptions('reportTeam',member ? teamOptions(member) : option('',t('draftTeam')),member ? r.team : '')
     $('reportMember').disabled = disabled
-    $('reportParent').disabled = disabled || !r.member
-    $('applyReporting').disabled = disabled || !r.member || r.parents.get(r.member)===r.parent
-    $('unassignReporting').disabled = disabled || !r.parents.has(r.member)
+    $('reportParent').disabled = $('reportTeam').disabled = disabled || !member
+    $('applyReporting').disabled = disabled || !member || !Object.keys(pendingChanges()).length
     $('initializeReporting').textContent = t('initializeReporting',{count,owner:orgOwnerName()})
     $('initializeReporting').hidden = !count
     $('initializeReporting').disabled = disabled
@@ -1819,24 +1643,22 @@
   }
   function chooseReport(id,focus=false) {
     if (!reporting.editing || reporting.saving) return
-    reporting.member = id
-    reporting.parent = reporting.parents.get(id) ?? null
+    resetEdits(id)
     reportNotice('')
     renderReporting()
     renderMap()
     if (id && !reporting.drag) revealNode(id)
     if (focus) $('reportParent').focus()
   }
-  async function changeReporting(op,id=reporting.member,parent=reporting.parent) {
+  async function changeReporting(op,id=reporting.member,changes={}) {
     const r = reporting
     if (!r.editing || r.saving || !canEdit()) return
     if (op==='move') {
-      if (createsCycle(id,parent)) return reportNotice('reportCycle','error')
-      if (parent===r.parents.get(id)) return reportNotice('reportUnchanged')
+      if (createsCycle(id,changes.parent)) return reportNotice('reportCycle','error')
+      if (!Object.hasOwn(changes,'team') && changes.parent===r.parents.get(id)) return reportNotice('reportUnchanged')
     }
     const input = {op,revision:r.revision}
-    if (op!=='initialize') input.id = id
-    if (op==='move') input.parent = parent
+    if (op==='move') Object.assign(input,{id},changes)
     const restore = $('reportEditor').contains(document.activeElement)
     r.saving = true
     renderOrgControls()
@@ -1847,34 +1669,35 @@
       reportNotice('reportChanged','error')
     } finally {
       r.saving = false
-      r.member = op!=='initialize' && bots.has(id) ? id : ''
-      r.parent = r.parents.get(r.member) ?? null
+      resetEdits(op!=='initialize' && bots.has(id) ? id : '')
       renderOrgControls()
       renderMap()
       if (r.editing && r.member) revealNode(r.member)
       if (r.editing && restore && document.activeElement===document.body) $('reportMember').focus({preventScroll:true})
     }
   }
-  for (const button of all('[data-chart-view]')) button.onclick = () => {
-    if (button.dataset.chartView!==orgPrefs.chartView) void saveOrg('chartView',button.dataset.chartView)
-  }
   $('editReporting').onclick = () => {
     reporting.editing = !reporting.editing
     cancelReportDrag()
-    reporting.member = ''
+    resetEdits('')
     reportNotice('')
     renderReporting()
     renderMap()
+    renderTraffic()
     if (reporting.editing) $('reportMember').focus({preventScroll:true})
   }
   $('reportMember').onchange = e => chooseReport(e.target.value)
   $('reportParent').onchange = e => {
-    reporting.parent = e.target.value || null
+    reporting.parent = e.target.value==='unassigned' ? undefined : e.target.value || null
     reportNotice('')
     renderReporting()
   }
-  $('applyReporting').onclick = () => changeReporting('move')
-  $('unassignReporting').onclick = () => changeReporting('unassign')
+  $('reportTeam').onchange = e => {
+    reporting.team = e.target.value
+    reportNotice('')
+    renderReporting()
+  }
+  $('applyReporting').onclick = () => changeReporting('move',reporting.member,pendingChanges())
   $('initializeReporting').onclick = () => changeReporting('initialize')
   let peekChart = false
   const folded = () => orgPrefs.chartCollapsed && !peekChart
@@ -1944,7 +1767,8 @@
 
   const commands=pulse.commandUI({$,esc,t,pulse,act,editOwner,context:()=>({data,locale})})
   const setup=pulse.organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,reportName,
-    context:()=>({data,bots,teams,parents:reporting.parents})})
+    onApplied:()=>reportNotice('draftApplied','success'),
+    context:()=>({data,bots,teams,parents:reporting.parents,saving:reporting.saving})})
   document.body.classList.toggle('board',!!pulse?.isBoard)
   document.body.classList.toggle('sidebar',!pulse?.isBoard)
   $('openBoard').hidden = !!pulse?.isBoard

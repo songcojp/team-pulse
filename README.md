@@ -4,21 +4,21 @@
 
 Team Pulse is an independent plugin for [Orca Desktop](https://github.com/stablyai/orca). See who owns a task, follow work across separate worktrees, and review the result from one dashboard.
 
-![Team Pulse organization chart with five departments and twenty example bots](docs/organization.png)
+![Team Pulse organization chart with member roles and reporting lines](docs/organization.png)
 
 All screenshots use a fictional roster, simulated tasks and sample messages. The dashboard itself uses your local roster.
 
 ## Main features
 
-- **Departments and reporting lines.** Group Bots by function or see who reports to whom. Open any Bot to see its responsibilities, status and work.
-- **Visual organization setup.** Start with the local roster, place unassigned Bots under the Owner, then drag a Bot onto its manager. You can also choose a member and manager from dropdowns.
-- **Describe a chart.** Ask a Bot to propose reporting lines or nested departments. Review the tree and changes before applying them.
+- **Organization chart.** Follow reporting lines and team groups. Filter by department or open a Bot to see its responsibilities, status and work.
+- **Edit structure.** Initialize unassigned Bots, drag a member to its manager or change its department and manager together.
+- **Agent setup.** Describe both kinds of changes in one request or leave the description blank for activity-based suggestions. Review the result before applying it.
 - **Live event trails.** Follow dispatches, collaboration and messages along color-coded paths. Preview the animation on demand. Reduced-motion settings show static paths.
 - **Dispatch and review.** Turn goals into assignments with dependencies, track items and subtasks, and accept reports or send them back for revision.
 
-| Reporting lines | Edit reporting lines |
+| Team groups | Edit structure |
 | --- | --- |
-| ![Reporting chart with manager-to-member lines and role responsibilities](docs/reporting.png) | ![Reporting chart in edit mode with member and manager controls](docs/reporting-edit.png) |
+| ![Reporting chart with manager-to-member lines and role responsibilities](docs/reporting.png) | ![Reporting chart in edit mode with member, manager and department controls](docs/reporting-edit.png) |
 | **Describe the structure** | **Preview the proposal** |
 | ![Department instructions](docs/describe-en.png) | ![New departments and membership changes](docs/preview-en.png) |
 | **Live event trails** | **Owner command center** |
@@ -47,7 +47,7 @@ The plugin ID stays `pulse`. New dashboards use `.teampulse`. Existing `.orcapul
 ## Try it
 
 - **Choose a theme.** Use the top bar to switch between Paper, Sage, Dusk and the original Classic. The sidebar and dashboard share your choice across restarts.
-- **Explore the chart.** Switch between **Departments** and **Reporting lines** at the top of the chart. Drag the background to pan, zoom with the wheel or pinch, and press Home to reset. Collapse the chart for a larger task list.
+- **Explore the chart.** Use the department filter to locate members while keeping reporting lines visible. Drag the background to pan, zoom with the wheel or pinch, and press Home to reset. Collapse the chart for a larger task list.
 - **Choose a conversation.** Open chat focuses the bot’s Home chat. A history entry opens its own chat. Message sends to Home. Assign task starts a separate handoff. Either send can start real agent work.
 - **Expand tasks.** Choose **Expand all** or **Collapse all** above the task list. New tasks follow the saved setting. Click a title to toggle one task and open its chat from the details. Linked subtasks can open their parent item’s chat.
 - **Follow the work.** Items, dispatched subtasks and chats have separate records. A lead can have a quiet Home chat and active workers elsewhere. The dashboard keeps open items and recent activity, with separate item and subtask filters. Completed work normally remains visible for 24 hours.
@@ -61,13 +61,9 @@ A delivery receipt only confirms submission. A tagged item with a completion not
 
 On first use, local bots appear in **Ungrouped**. No naming convention is required. The planner recognizes names and specialties. Review every suggestion and assign unresolved steps manually. Agent choices come from observed local bindings. Verify model access before confirming a switch.
 
-In **Reporting lines**, open the editor and initialize the chart to place unassigned Bots directly under the Owner. Existing reporting lines stay in place. Drag a member onto its new manager or use the dropdowns, then switch back to Departments to see the same team memberships. Reporting edits and the selected view are saved in local plugin storage.
+Open **Edit structure** to place unassigned Bots under the owner without changing existing lines. Dragging a member to a manager saves the new reporting line immediately. Use the dropdowns to edit the manager and department together, then save. Selecting **Unassigned** removes a reporting line. Group labels cannot receive tasks.
 
-Open **Agent setup**, select an active Bot and choose a method.
-
-- **Describe reporting lines** — “01 reports to the owner. 02 and 03 report to 01.” This changes managers only.
-- **Describe departments** — “Create Experience under Product Engineering. Move Editorial under Experience and assign 02 to Editorial.” This can create and reparent departments or move members.
-- **Suggest from activity** fills gaps using roles and directional work totals from the last 30 days. Select individual suggestions to keep.
+Choose **Agent setup** in the editor and select an active Bot. Try “Create Mobile under Engineering. Move 10 and 11 to Mobile and have both report to 02.” Omitted fields stay unchanged. Leave the description blank for suggestions based on roles and 30 days of dispatch and collaboration counts. You can accept those suggestions individually.
 
 Text requests send up to 4,000 characters, member names, titles and current structure to a new Orca chat. Check the chart and changes, then confirm the batch or revise the description. Only confirmation updates the local chart. The linked profile stays unchanged.
 
@@ -87,7 +83,7 @@ node scripts/profile.mjs status
 - In the same file, set a role’s optional `title` for display and add `units` to group a manager’s reports. For example, `{"id":"studio","name":"Studio","parent":"lead","members":["artist"]}` groups the artist under the lead. A parent can also be a group ID. Members must report to the nearest manager in the branch. Use `"kind":"source"` without members for a source label. These nodes do not create Bots, connect accounts or receive tasks.
 - `projects.json` matches literal keywords in ordered `project`, `service` and `specialty` rules. Use `coordinator` for unmatched work, `reporter` for final summaries and `redesign` for two sequential review roles. Prefix a task with a role ID and a colon to assign it directly.
 - `routing.json` lists model choices and allowed IDs by role, for example `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`. Replace placeholders with valid local values. Effort is optional. Missing or empty permissions disable switching.
-- `preferences.json` sets defaults for `ownerName`, `language`, `theme` (`classic`, `paper`, `sage` or `dusk`), `showCompleted`, `tasksExpanded`, `chartCollapsed` and `chartView` (`departments` or `reporting`). Existing local choices take precedence.
+- `preferences.json` sets defaults for `ownerName`, `language`, `theme` (`classic`, `paper`, `sage` or `dusk`), `showCompleted`, `tasksExpanded` and `chartCollapsed`. Existing local choices take precedence.
 
 The worker reloads linked files on refresh. If a linked file is invalid or missing, the board warns you and disables switching. The link lives in `%APPDATA%\Team Pulse\source.json` on Windows. Use `node scripts/profile.mjs export <new-directory>` to save only the four files, `import <directory>` to link a managed copy or `unlink` to return to generic defaults. Unlinking removes profile restrictions. Exports can contain private team data. Chats, goals and individual overrides stay in Orca.
 

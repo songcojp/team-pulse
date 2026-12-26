@@ -10,9 +10,9 @@ const bots=[{id:'A', name:'20 Journey Design', agent:'codex', specialty:'UX',cha
 const agents=[{orcaSessionId:'s1',worktreeId:'folder:xyz',workspace:bots[0].name,agent:'codex',
   title:bots[0].name,state:'working',updatedAt:Date.now(),lastAssistantMessage:'NEVER_EXPOSE'}]
 const hostSpaces=[{id:'folder:xyz',kind:'folder',name:bots[0].name,path:'/x/.orca/bots/20-ux-designer'}]
-function setup(nativeAgents,profile=demo) {
+function setup(nativeAgents,profile=demo,initial) {
   const handlers={},events={},opens=[],posts=[]
-  let store, broken=false
+  let store=initial, broken=false
   const host={
     panels:{handle:(name,fn)=>handlers[name]=fn,post:name=>posts.push(name)},
     storage:{get:async()=>store,set:async(k,v)=>{store=v}},
@@ -31,7 +31,7 @@ function setup(nativeAgents,profile=demo) {
     return {bots}
   }
   activate(host,read,undefined,()=>profile)
-  return {run:(key,value)=>handlers['board.'+key](value), events, opens, posts,
+  return {stored:()=>store,run:(key,value)=>handlers['board.'+key](value), events, opens, posts,
     reset:()=>activate(host,read,undefined,()=>profile),fail:()=>{broken=true}}
 }
 test('exact roster assignment only, no prefix inference',()=>{
@@ -53,17 +53,18 @@ test('pinned older work stays visible and live work never ages out',()=>{
   assert.equal(mapAgents(list,botRows(bots,{}),{pins:['s1']},Date.now(),[]).tasks[0].id,'s1')
 })
 test('local overrides survive worker recreation, reset and do not mutate input',async()=>{
-  const s=setup();await s.run('read')
-  await Promise.all([s.run('pin',{id:'s1'}),s.run('move',{id:'A',team:'ops'})])
+  const s=setup()
+  const {revision}=(await s.run('read')).organization
+  await Promise.all([s.run('pin',{id:'s1'}),s.run('organization',{revision,op:'move',id:'A',team:'ops'})])
   s.reset()
   const result=await s.run('read')
   assert.equal(result.tasks[0].pinned,true)
-  assert.equal(result.bots.find(b=>b.id==='A').team,'ops')
+  assert.equal(result.organization.members.A.team,'ops')
   assert.equal(bots[0].team,undefined)
-  await s.run('move',{id:'A',team:''})
+  await s.run('organization',{op:'move',revision:result.organization.revision,id:'A',team:''})
   await s.run('pin',{id:'s1'})
   const after=await s.run('read')
-  assert.equal(after.bots.find(b=>b.id==='A').team,'design')
+  assert.equal(after.organization.members.A.team,'design')
   assert.equal(after.tasks[0].pinned,false)
 })
 test('theme applies across restarts without overwriting other settings or a linked profile',async()=>{
@@ -74,14 +75,14 @@ test('theme applies across restarts without overwriting other settings or a link
   const profile=validate(data)
   const linked=setup(undefined,profile)
   assert.equal((await linked.run('read')).theme,'paper')
-  await linked.run('settings',{tasksExpanded:true,chartView:'reporting',language:'ja'})
+  await linked.run('settings',{tasksExpanded:true,language:'ja'})
   for(const theme of ['sage','dusk','classic','paper']){
     await linked.run('settings',{theme})
     linked.reset()
     const board=await linked.run('read')
     assert.equal(board.theme,theme)
     assert.equal(board.tasksExpanded,true)
-    assert.equal(board.chartView,'reporting')
+    assert.ok(!Object.hasOwn(board,'chartView'))
     assert.equal(board.language,'ja')
     assert.equal(profile.defaults.theme,'paper')
   }
@@ -116,10 +117,10 @@ test('reporting edits are serialized, reject stale revisions and cycles, and sur
   // This test starts from an unassigned roster, without configured managers.
   const s=setup(undefined,{...demo,roles:demo.roles.map(({reportsTo,...role})=>role)})
   let {organization}=await s.run('read')
-  assert.deepEqual(organization.parents,{})
+  assert.deepEqual(organization.members,{A:{team:'design'},B:{team:'ops'}})
   await s.run('organization',{op:'initialize',revision:organization.revision})
   ;({organization}=await s.run('read'))
-  assert.deepEqual(organization.parents,{A:null,B:null})
+  assert.deepEqual(organization.members,{A:{team:'design',parent:null},B:{team:'ops',parent:null}})
   const outcomes=await Promise.allSettled([
     s.run('organization',{op:'move',revision:organization.revision,id:'A',parent:'B'}),
     s.run('organization',{op:'move',revision:organization.revision,id:'B',parent:'A'})
@@ -127,16 +128,16 @@ test('reporting edits are serialized, reject stale revisions and cycles, and sur
   assert.deepEqual(outcomes.map(x=>x.status),['fulfilled','rejected'])
   s.reset()
   ;({organization}=await s.run('read'))
-  assert.deepEqual(organization.parents,{A:'B',B:null})
+  assert.deepEqual(organization.members,{A:{team:'design',parent:'B'},B:{team:'ops',parent:null}})
   for(const [id,parent] of [['B','A'],['A','A'],['A','missing'],['missing',null]]) {
     await assert.rejects(s.run('organization',{op:'move',revision:organization.revision,id,parent}))
   }
   await s.run('organization',{op:'unassign',revision:organization.revision,id:'B'})
-  await s.run('settings',{chartView:'reporting'})
+  await assert.rejects(s.run('settings',{chartView:'reporting'}))
   const board=await s.run('read')
-  assert.deepEqual(board.organization.parents,{A:'B'})
-  assert.equal(board.chartView,'reporting')
-  assert.equal(board.bots.find(b=>b.id==='A').team,'design')
+  assert.deepEqual(board.organization.members,{A:{team:'design',parent:'B'},B:{team:'ops'}})
+  assert.ok(!Object.hasOwn(board,'chartView'))
+  assert.equal(board.organization.members.A.team,'design')
   await assert.rejects(s.run('settings',{chartView:'invalid'}))
 })
 test('only known tasks can open a workspace and stale snapshots are marked',async()=>{
@@ -164,4 +165,30 @@ test('a dispatched task title supersedes a chat label only for the matching sess
   assert.equal((await s.run('read')).tasks[0].title,'Review UI')
   const other=setup([{sessionId:'foreign',task:{title:'wrong'}}])
   assert.equal((await other.run('read')).tasks[0].title,'session label')
+})
+
+test('one revision protects paired edits, including legacy overrides and temporarily absent members',async()=>{
+  const initial={chartView:'departments',pins:['s1'],reporting:{A:null,B:null,away:false},moves:{A:'ops',away:'eng'}}
+  const s=setup(undefined,demo,initial)
+  const {organization}=await s.run('read')
+  assert.deepEqual(organization.members.A,{parent:null,team:'ops'})
+  assert.equal(s.stored(),initial)
+  const move={op:'move',id:'A',parent:'B',team:'eng',revision:organization.revision}
+  await assert.rejects(s.run('organization',{...move,team:'bad'}))
+  await assert.rejects(s.run('organization',{...move,parent:'A'}))
+  assert.equal(s.stored(),initial)
+  await s.run('organization',move)
+  assert.deepEqual(s.stored().organization.members.away,{parent:false,team:'eng'})
+  for(const key of ['moves','reporting','chartView'])assert.ok(!Object.hasOwn(s.stored(),key))
+  s.reset()
+  const after=await s.run('read')
+  assert.equal(after.tasks[0].pinned,true)
+  assert.deepEqual(after.organization.members.A,{parent:'B',team:'eng'})
+  const edit={op:'move',id:'A',team:'ops',revision:after.organization.revision}
+  await s.run('organization',edit)
+  await assert.rejects(s.run('organization',{...edit,parent:null}))
+  const latest=await s.run('read')
+  assert.deepEqual(latest.organization.members.A,{parent:'B',team:'ops'})
+  await s.run('organization',{op:'move',id:'A',parent:false,revision:latest.organization.revision})
+  assert.deepEqual((await s.run('read')).organization.members.A,{team:'ops'})
 })

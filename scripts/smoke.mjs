@@ -4,7 +4,8 @@ import {mkdir} from 'node:fs/promises'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
 import {readFiles,validate} from '../worker/profile.mjs'
-import {reportingAfter,reportingTree} from '../worker/organization.mjs'
+import {organizationModel,reportingTree} from '../worker/organization.mjs'
+import {editOrganization} from '../worker/organization-text.mjs'
 const demo=validate(readFiles('examples/demo'))
 const {teams,planning}=demo
 import {teamFor,themes} from '../worker/data.mjs'
@@ -40,8 +41,9 @@ const tasks=[
   ['00','done','Verify briefing sources'],
   ['40','done','Check build environment']
 ].map(([botId,state,title],i)=>({id:'s'+i,botId,state,title,updatedAt:Date.now()-i*90000,project:'Example',agent:bots.find(b=>b.id===botId).agent,pinned:false,canFocus:true}))
-const fixture={at:Date.now(),teams,planning,bots,tasks,events:[],eventsAvailable:true,language:'auto',showCompleted:true,partial:false,error:null,
-  organization:reportingTree(bots,demo.roles),chartView:'departments'}
+const publicBots=bots.map(({team,...bot})=>bot)
+const fixture={at:Date.now(),planning,bots:publicBots,tasks,events:[],eventsAvailable:true,language:'auto',showCompleted:true,partial:false,error:null,
+  organization:organizationModel({bots,teams,tree:reportingTree(bots,demo.roles),prefs:{}})}
 // Exercise the shipped CSS after the browser resolves the theme variables.
 async function checkReadingContrast(page,theme){
   const ratios=await page.evaluate(()=>{
@@ -145,7 +147,6 @@ try {
       }
       if(name==='board.focus')window.focused=p.id
       if(name==='board.pin'){const t=board.tasks.find(t=>t.id===p.id);t.pinned=!t.pinned}
-      if(name==='board.move'){const b=board.bots.find(b=>b.id===p.id);b.team=p.team||b.defaultTeam}
     }}}
   },{board:fixture,editor:width>=900})
   await page.goto(pathToFileURL(resolve(width>=900?'panel/board.html':'panel/index.html')).href)
@@ -239,37 +240,19 @@ try {
     await page.evaluate(()=>{board.tasks.splice(7);return window.pulse.refresh()})
     await page.evaluate(()=>window.scrollTo(0,0))
   }
-  await count('.orgTeam',5)
+  await count('[data-chart-view],#draftMode,#moveTeam,[data-move],.orgTeam',0)
   const verifyTree=async()=>{
-    const {edges,departments,roster}=await page.evaluate(()=>({
+    const {edges,expected}=await page.evaluate(()=>({
       edges:[...document.querySelectorAll('#lines .route:not(.eventLine)')].map(el=>[el.dataset.from,el.dataset.to]),
-      departments:[...document.querySelectorAll('.orgTeam')].map(el=>el.dataset.department),
-      roster:window.board.bots.map(b=>[b.team,b.id])
+      expected:board.bots.map(({id})=>{
+        const {parent}=board.organization.members[id]
+        return [parent===undefined?'unassigned':parent??'owner',id]
+      })
     }))
-    const groups=['ops','eng','design','product','platform']
-    if(roster.some(([team])=>team==='other'))groups.push('other')
     await count('.orgOwner',1)
-    assert.deepEqual(departments.sort(),groups.sort())
-    const expected=[...groups.map(id=>['owner','team:'+id]),...roster.map(([team,id])=>['team:'+team,id])]
-    const expanded=await page.evaluate(()=>document.querySelector('.orgTeam[aria-expanded=true]')?.dataset.department)
-    const compact=await page.locator('#viewport.orgCompact').count()
-    assert.deepEqual(edges.sort(),expected.filter(([parent])=>!compact || parent==='owner' || parent==='team:'+expanded).sort(),'every member has one parent and every team connects to Owner')
+    assert.deepEqual(edges.sort(),expected.sort(),'each Bot appears under its manager across layouts')
   }
-  const verifyFrame=async selector=>{
-    const clipped=await page.evaluate(selector=>{
-      const bounds=document.querySelector('#viewport').getBoundingClientRect()
-      return [...document.querySelectorAll(selector)].filter(el=>{
-        const r=el.getBoundingClientRect()
-        return !r.width || r.left<bounds.left-1 || r.top<bounds.top-1 || r.bottom>bounds.bottom+1 || r.right>bounds.right+1
-      }).map(el=>el.dataset.bot||el.dataset.department||'root')
-    },selector)
-    assert.deepEqual(clipped,[],width+'px overview has clipped nodes')
-  }
-  assert.deepEqual(await page.locator('.orgCount').allTextContents(),['6','6','4','2','2'])
   await verifyTree()
-  const compact=await page.locator('#viewport.orgCompact').count()
-  assert.equal(!!compact,width<900)
-  await verifyFrame(!compact?'.orgOwner,.orgTeam,#map .node':'.orgOwner,.orgTeam')
   const language=async code=>{
     await select('#language',code)
     await page.waitForFunction(code=>document.documentElement.lang===code && !document.querySelector('#language').disabled,code)
@@ -286,7 +269,7 @@ try {
     assert.deepEqual(await picker.locator('option').evaluateAll(opts=>opts.map(o=>o.value)),themes)
     await checkTheme('classic')
     const backgrounds=new Set()
-    const headerColors=()=>page.locator('#commandToggle,.orgOwner,.orgTeam').evaluateAll(nodes=>
+    const headerColors=()=>page.locator('#commandToggle,.orgOwner,#editReporting').evaluateAll(nodes=>
       nodes.map(node=>getComputedStyle(node).color))
     for(const theme of themes){
       await select('#theme',theme)
@@ -319,30 +302,14 @@ try {
   await page.screenshot({path:'artifacts/organization-'+width+'.png'})
   if(width===1440)await language('zh-CN')
   if(!record){
-    await select('#chartMode','full')
-    await count('#map .node:visible',20)
-    await verifyTree()
-    await verifyFrame('.orgOwner,.orgTeam,#map .node')
-    await select('#chartMode','compact')
-    await verifyFrame('.orgOwner,.orgTeam')
-    await count('#map .node:visible',0)
-    await verifyTree()
-    await select('#chartMode',compact?'auto':'full')
-  }
-  if(compact) {
-    for(const group of ['ops','eng','design','product','platform']){
-      const header=page.locator('.orgTeam[data-department="'+group+'"]')
-      await header.press('Enter')
+    for(const layout of ['full','compact','auto']){
+      await select('#chartMode',layout)
+      await count('#map .node:visible',20)
       await verifyTree()
-      await count('#map .node:visible',bots.filter(b=>b.team===group).length)
-      await header.press('Escape')
-      await count('#map .node:visible',0)
     }
     await select('#team','platform')
-    const card=await page.locator('#map [data-bot="40"]').boundingBox()
-    const area=await page.locator('#viewport').boundingBox()
-    assert.ok(card.y>=area.y && card.y+card.height<=area.y+area.height+1)
-    await select('#team','ops')
+    await count('#map .node:not(.dim)',2)
+    await verifyTree()
     await select('#team','')
   }
   assert.equal(await page.locator('#openBoard').isVisible(),width<900)
@@ -359,7 +326,7 @@ try {
     await wait(700)
     for(const row of flow){await event([row]);await wait(650)}
     await wait(650)
-    await click('#map [data-bot="10"]')
+    await page.locator('#map [data-bot="10"]').press('Enter')
     await wait(450)
     await click('#assignBot')
     await page.fill('#sendSubject','Review mobile navigation')
@@ -487,8 +454,7 @@ try {
   await click('#preview')
   await count('#effects .preview',20)
   await click('#fit')
-  if(compact)await click('.orgTeam[data-department="eng"]')
-  await click('#map [data-bot="10"]')
+  await page.locator('#map [data-bot="10"]').press('Enter')
   await page.waitForSelector('#detailName')
   await click('#homeChat')
   assert.equal(await page.evaluate(()=>window.chatTarget.id),'10')
@@ -560,16 +526,10 @@ try {
   await click('#confirmBind')
   await page.waitForFunction(()=>window.bound?.preset==='astra')
   assert.deepEqual(await page.evaluate(()=>window.bound),{id:'10',preset:'astra',expectedModel:'gemini-pro-orchestrator'})
-  await select('#moveTeam','platform')
-  await page.waitForFunction(()=>window.board.bots.find(b=>b.id==='10').team==='platform')
-  await verifyTree()
-  await select('#moveTeam','')
-  await page.waitForFunction(()=>window.board.bots.find(b=>b.id==='10').team==='eng')
   await verifyTree()
   await click('#closeDetail')
   await click('#fit')
-  if(compact)await click('.orgTeam[data-department="design"]')
-  await click('#map [data-bot="21"]')
+  await page.locator('#map [data-bot="21"]').press('Enter')
   await page.waitForSelector('#readOnly')
   await click('#messageBot')
   assert.equal(await page.inputValue('#sendBody'),'')
@@ -616,25 +576,20 @@ try {
   await count('article img,#map img',0)
   await page.evaluate(()=>{
     window.board.bots.push({id:'new',name:'New member',team:'other',model:'',agent:'',presets:[]})
-    for(const b of window.board.bots)if(b.team==='platform')b.team='eng'
+    board.organization.members.new={team:'other'}
     return window.pulse.refresh()
   })
   await verifyTree()
   await count('#map .node',21)
   await page.evaluate(()=>{
-    window.board.teams=[{id:'alpha',name:'North'},{id:'bravo',name:'Lab',parent:'alpha',depth:1}]
-    for(const b of window.board.bots)b.team=b.id==='10'?'bravo':'alpha'
+    board.organization.teams=[{id:'alpha',name:'North'},{id:'bravo',name:'Lab',parent:'alpha',depth:1}]
+    for(const [id,m] of Object.entries(board.organization.members))m.team=id==='10'?'bravo':'alpha'
     return window.pulse.refresh()
   })
-  await count('.orgTeam',2)
-  const [parent,child]=await page.locator('.orgTeam').evaluateAll(els=>els.map(el=>[el.offsetLeft,el.offsetTop]))
-  assert.ok(child[0]>parent[0] && child[1]>parent[1])
-  await page.evaluate(()=>{
-    window.board.teams=[{id:'other'}]
-    for(const b of window.board.bots)b.team='other'
-    return window.pulse.refresh()
-  })
-  await count('.orgTeam',1)
+  await select('#team','bravo')
+  await count('#map .node:not(.dim)',1)
+  await select('#team','')
+  await verifyTree()
   await page.evaluate(()=>{window.board.tasks=[];window.board.bots=[];return window.pulse.refresh()})
   await count('.orgOwner,.orgTeam,#map .node,#lines .route:not(.eventLine)',0)
   await page.waitForSelector('#graphEmpty')
@@ -651,10 +606,11 @@ try {
   let prefs={}, rejectNext=false, draft=null, starts=0, applied
   const useDemo=width===1440
   let reportingRoles=useDemo?demo.roles:[], units=[]
-  const board={...fixture,organization:undefined,chartView:'departments',events:[]}
+  const board={...fixture,events:[]}
   await page.exposeFunction('organizationHost',(name,input)=>{
-    const organization=reportingTree(board.bots,reportingRoles,prefs.reporting,units)
-    if(name==='board.read') return {...board,organization,organizationDraft:draft,chartView:prefs.chartView||board.chartView}
+    const roster=bots.map(bot=>({...bot,team:prefs.moves?.[bot.id]??bot.team}))
+    const state={bots:roster,teams,prefs,roles:reportingRoles,units,tree:reportingTree(roster,reportingRoles,prefs.reporting,units)}
+    if(name==='board.read')return {...board,organization:organizationModel(state),organizationDraft:draft}
     if(name==='board.organizationDraft') {
       if(input.op==='start') {
         assert.equal(input.botId,'02')
@@ -663,17 +619,17 @@ try {
       } else if(input.op==='discard') {
         assert.equal(input.draftId,draft.id)
         draft=null
-      } else if(input.op==='refresh' && draft.mode==='departments') {
+      } else if(input.op==='refresh' && draft.mode==='organization' && draft.description.includes('Mobile')) {
         draft={...draft,state:'ready',rows:[
           {kind:'department',id:'dept1',name:'Mobile <Lab>',created:true,fromParent:null,toParent:'Engineering',reason:'A new team'},
-          {id:'10',team:'new',teamLabel:'Mobile <Lab>',reason:'Mobile project'}
+          {id:'10',team:'new',teamLabel:'Mobile <Lab>',parent:'02',reason:'Mobile project'}
         ],preview:[
-          {kind:'department',name:'Engineering',depth:0},
-          {kind:'department',name:'Mobile <Lab>',depth:1,changed:true},
-          {kind:'bot',name:'10 Cloudleaf Mobile',depth:2,changed:true},
+          {kind:'owner',name:'',depth:0},
+          {kind:'bot',name:'02 Portfolio Desk',depth:1},
+          {kind:'bot',name:'10 Cloudleaf Mobile · Engineering / Mobile <Lab>',depth:2,changed:true},
           {kind:'unassigned',name:'',depth:0}
         ]}
-      } else if(input.op==='refresh' && draft.mode==='reporting') {
+      } else if(input.op==='refresh' && draft.mode==='organization') {
         draft={...draft,state:'ready',rows:[{id:'10',parent:'02',reason:'Delivery planning'}],preview:[
           {kind:'owner',name:'',depth:0},{kind:'bot',name:'02 Portfolio Desk',depth:1},
           {kind:'bot',name:'10 Cloudleaf Mobile',depth:2,changed:true}
@@ -685,7 +641,6 @@ try {
       else if(input.op==='apply') {
         assert.equal(input.draftId,draft.id)
         applied=input.ids
-        if(draft.mode)prefs.chartView=draft.mode
         draft=null
       } else throw Error('Unexpected draft operation')
       return draft
@@ -693,7 +648,7 @@ try {
     if(name==='board.settings') {prefs={...prefs,...input};return true}
     if(name==='board.organization') {
       if(rejectNext) {rejectNext=false;throw Error('Write failed')}
-      prefs.reporting=reportingAfter(input,organization,board.bots,prefs.reporting)
+      prefs=editOrganization(input,state)
       return true
     }
     if(name==='board.events') return {events:board.events,eventsAvailable:true}
@@ -708,9 +663,9 @@ try {
   const waitEdge=(from,to)=>edge(from,to).waitFor({state:'attached'})
   const bot=id=>page.locator(`#map [data-bot="${id}"]`)
   const select=(selector,value)=>page.locator(selector).selectOption(value)
-  await page.locator('.orgTeam').first().waitFor()
-  await click('[data-chart-view="reporting"]')
-  await page.locator('#viewport.reporting').waitFor()
+  await bot('10').waitFor()
+  assert.ok(await page.locator('#organizationSetup').isHidden())
+  assert.equal(await page.locator('[data-chart-view],#draftMode').count(),0)
   await verifyBotMotion(page)
   if(useDemo){
     await waitEdge('owner','00')
@@ -718,8 +673,8 @@ try {
     await waitEdge('02','10')
     await waitEdge('00','01')
     await waitEdge('unassigned','41')
-    assert.match(await bot('00').textContent(),/brief the owner/)
-    assert.match(await bot('02').textContent(),/dependencies and capacity/)
+    assert.match(await bot('00').getAttribute('aria-label'),/brief the owner/)
+    assert.match(await bot('02').getAttribute('aria-label'),/dependencies and capacity/)
     await page.screenshot({path:'artifacts/reporting.png'})
     await bot('10').click()
     await page.locator('#detailName').waitFor()
@@ -765,9 +720,18 @@ try {
   await waitEdge('00','10')
   await page.reload()
   await waitEdge('00','10')
-  await click('[data-chart-view="departments"]')
-  await waitEdge('owner','team:eng')
-  assert.equal(board.bots.find(b=>b.id==='10').team,'eng')
+  await click('#editReporting')
+  await select('#reportMember','10')
+  await select('#reportTeam','platform')
+  await select('#reportParent','02')
+  await click('#applyReporting')
+  await waitEdge('02','10')
+  assert.equal(prefs.moves['10'],'platform')
+  await select('#reportTeam','')
+  await select('#reportParent','unassigned')
+  await click('#applyReporting')
+  await waitEdge('unassigned','10')
+  assert.equal(prefs.moves['10'],undefined)
   if(width!==400){
     await click('#organizationSetup')
     await select('#draftBot','02')
@@ -788,28 +752,26 @@ try {
   assert.deepEqual(errors,[])
   await click('#organizationSetup')
   await select('#draftBot','02')
-  await select('#draftMode','reporting')
   await page.fill('#draftDescription','   ')
-  assert.ok(await page.locator('#draftStart').isDisabled())
+  assert.ok(await page.locator('#draftStart').isEnabled())
   await page.fill('#draftDescription','  10 reports to 02.  ')
   await page.locator('#draftDialog').screenshot({path:'artifacts/text-input-'+width+'.png'})
   await click('#draftStart')
   await click('#draftRefresh')
   await page.locator('#draftTree').waitFor()
   assert.equal(draft.description,'10 reports to 02.')
-  assert.equal(draft.mode,'reporting')
+  assert.equal(draft.mode,'organization')
   assert.ok(await page.locator('#draftApply').isDisabled())
   await click('#draftRevise')
   await page.locator('#draftDescription').waitFor()
   assert.equal(await page.inputValue('#draftDescription'),'10 reports to 02.')
   assert.equal(await page.inputValue('#draftBot'),'02')
   assert.equal(draft,null)
-  await select('#draftMode','departments')
-  await page.fill('#draftDescription','Create Mobile <Lab> under Engineering and move 10 there.')
+  await page.fill('#draftDescription','Create Mobile <Lab> under Engineering, move 10 there and have 10 report to 02.')
   await click('#draftStart')
   await click('#draftRefresh')
   await page.locator('#draftTree li.changed').first().waitFor()
-  assert.equal(await page.locator('#draftTree li.changed').count(),2)
+  assert.equal(await page.locator('#draftTree li.changed').count(),1)
   assert.equal(await page.locator('#draftTree lab').count(),0)
   assert.ok(await page.locator('#draftApply').isDisabled())
   await page.locator('#draftDialog').screenshot({path:'artifacts/text-preview-'+width+'.png'})
@@ -840,13 +802,13 @@ try {
   units=grouped.units
   prefs.reporting={}
   await page.evaluate(()=>window.pulse.refresh())
-  await click('[data-chart-view="reporting"]')
+  if(await page.locator('#reportEditor').isVisible())await click('#editReporting')
   await waitEdge('01','unit:inputs')
   await waitEdge('02','unit:studio')
   await waitEdge('unit:studio','unit:shared')
-  await waitEdge('unit:shared','31')
+  await waitEdge('department:unit:shared:product','31')
   assert.equal(await page.locator('#map .node').count(),bots.length)
-  assert.equal(await page.locator('#map .reportUnit').count(),5)
+  assert.equal(await page.locator('#map .reportUnit').count(),7)
   assert.equal(await page.locator('[data-unit="unit:studio"] .orgCount').textContent(),'14')
   assert.equal(await page.locator('.reportUnit.source').textContent(),'Mail / Market feed / <Archive>')
   assert.equal(await page.locator('.reportUnit.source archive').count(),0)
@@ -862,22 +824,21 @@ try {
     await page.evaluate(()=>window.pulse.refresh())
     await page.locator('#effects .event[data-from="14"][data-to="31"] .spark').first().waitFor({state:'attached'})
     await click('#editReporting')
-    assert.equal(await page.locator('#reportParent option').count(),bots.length+1)
+    assert.equal(await page.locator('#reportParent option').count(),bots.length+2)
     assert.ok(await page.locator('#initializeReporting').isHidden())
     await bot('31').dragTo(bot('14'))
     await waitEdge('14','31')
-    assert.equal(await edge('unit:shared','31').count(),0)
+    assert.equal(await edge('department:unit:shared:product','31').count(),0)
     assert.equal(await page.locator('[data-unit="unit:shared"] .orgCount').textContent(),'3')
     await select('#reportMember','31')
     await select('#reportParent','02')
     await click('#applyReporting')
-    await waitEdge('unit:shared','31')
+    await waitEdge('department:unit:shared:product','31')
   }
-  await click('[data-chart-view="departments"]')
-  await waitEdge('owner','team:eng')
-  assert.equal(await page.locator('#map .reportUnit').count(),0)
+  await waitEdge('unit:shared','department:unit:shared:platform')
+  await waitEdge('department:unit:shared:platform','40')
   assert.deepEqual(errors,[])
-  console.log('OK',width,'reporting view, initialization, reparent, persistence, departments and reporting groups')
+  console.log('OK',width,'single chart, combined member edits, Agent setup, persistence, mixed groups')
   await page.close()
  }
 }finally{ await browser.close() }

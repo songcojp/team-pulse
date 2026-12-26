@@ -73,3 +73,50 @@ export function reportingAfter(input,tree,bots,overrides={}) {
   } else throw Error('Invalid reporting change')
   return Object.fromEntries(next)
 }
+
+// Existing local overrides are migrated on an explicit organization write only.
+// Keep absent members and unresolved managers so a partial roster cannot erase them.
+export function readOrganizationPrefs(prefs) {
+  if(!prefs.organization) return prefs
+  const {organization,...rest}=prefs
+  const {members,teams,parents}=organization
+  const field=key=>Object.fromEntries(Object.entries(members).filter(([,m])=>Object.hasOwn(m,key)).map(([id,m])=>[id,m[key]]))
+  return {...rest,reporting:field('parent'),moves:field('team'),organizationTeams:teams,organizationParents:parents}
+}
+
+export function storeOrganizationPrefs(prefs) {
+  const {reporting={},moves={},organizationTeams:teams=[],organizationParents:parents={},chartView,...rest}=prefs
+  const ids=new Set([...Object.keys(reporting),...Object.keys(moves)])
+  const members=Object.fromEntries([...ids].map(id=>[id,{
+    ...(Object.hasOwn(reporting,id)?{parent:reporting[id]}:{}),
+    ...(Object.hasOwn(moves,id)?{team:moves[id]}:{})
+  }]))
+  return {...rest,organization:{version:1,members,teams,parents}}
+}
+
+// Department labels partition a mixed group without turning a department into a manager.
+export function organizationModel({bots,teams,tree,prefs}) {
+  const {parents,revision,units=[],...extra}=tree
+  const members=Object.fromEntries(bots.map(b=>[b.id,{team:b.team,
+    ...(Object.hasOwn(parents,b.id)?{parent:parents[b.id]}:{})}]))
+  const groups=units.flatMap(u=>{
+    const byTeam=new Map()
+    for(const id of u.members) {
+      const team=members[id].team
+      if(!byTeam.has(team))byTeam.set(team,[])
+      byTeam.get(team).push(id)
+    }
+    if(byTeam.size<2)return [u]
+    const subgroups=[],other=[]
+    for(const [key,ids] of byTeam) {
+      const department=teams.find(t=>t.id===key)
+      if(!department?.name){other.push(...ids);continue}
+      const {name}=department
+      subgroups.push({id:'department:'+u.id+':'+key,team:key,kind:'group',parent:u.id,members:ids,
+        name:typeof name==='string'?name:name[prefs.language]||name.en})
+    }
+    return [{...u,members:other},...subgroups]
+  })
+  const version=createHash('sha256').update(JSON.stringify([revision,teams,members,bots.map(b=>[b.name,b.defaultTeam])])).digest('base64url')
+  return {revision:version,teams,members,units:groups,...extra}
+}
