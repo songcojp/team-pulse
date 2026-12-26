@@ -17,7 +17,11 @@ export function organizationTeams(profile,prefs) {
   const overrides=prefs.organizationParents||{}
   const teams=base.map(team=>{
     const parent=Object.hasOwn(overrides,team.id)?overrides[team.id]:team.parent
-    return {...team,parent:ids.has(parent)?parent:undefined}
+    // The native bridge rejects undefined values, even on optional properties.
+    const node={...team}
+    if(ids.has(parent))node.parent=parent
+    else delete node.parent
+    return node
   })
   let sorted
   try {sorted=sortDepartments(teams)}

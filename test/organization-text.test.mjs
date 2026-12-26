@@ -129,3 +129,11 @@ test('text setup skips signal queries, persists a reviewable preview, and requir
   assert.equal(prefs.organizationTeams[0].id,prefs.moves[botId])
   assert.equal(prefs.organizationDraft,null)
 })
+
+test('root teams remain valid Orca JSON after promotion or a missing parent',()=>{
+  for(const prefs of [{},{organizationParents:{eng:null}},{organizationParents:{eng:'missing'}}]){
+    const {teams}=state(prefs)
+    assert.deepEqual(teams,JSON.parse(JSON.stringify(teams)))
+    assert.ok(!Object.hasOwn(teams.find(t=>t.id==='eng'),'parent'))
+  }
+})
