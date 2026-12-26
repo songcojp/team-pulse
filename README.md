@@ -46,6 +46,7 @@ The plugin ID stays `pulse`. New dashboards use `.teampulse`. Existing `.orcapul
 
 ## Try it
 
+- **Choose a theme.** Use the top bar to switch between Paper, Sage, Dusk and the original Classic. The sidebar and dashboard share your choice across restarts.
 - **Explore the chart.** Switch between **Departments** and **Reporting lines** at the top of the chart. Drag the background to pan, zoom with the wheel or pinch, and press Home to reset. Collapse the chart for a larger task list.
 - **Choose a conversation.** Open chat focuses the bot’s Home chat. A history entry opens its own chat. Message sends to Home. Assign task starts a separate handoff. Either send can start real agent work.
 - **Expand tasks.** Choose **Expand all** or **Collapse all** above the task list. New tasks follow the saved setting. Click a title to toggle one task and open its chat from the details. Linked subtasks can open their parent item’s chat.
@@ -86,7 +87,7 @@ node scripts/profile.mjs status
 - In the same file, set a role’s optional `title` for display and add `units` to group a manager’s reports. For example, `{"id":"studio","name":"Studio","parent":"lead","members":["artist"]}` groups the artist under the lead. A parent can also be a group ID. Members must report to the nearest manager in the branch. Use `"kind":"source"` without members for a source label. These nodes do not create Bots, connect accounts or receive tasks.
 - `projects.json` matches literal keywords in ordered `project`, `service` and `specialty` rules. Use `coordinator` for unmatched work, `reporter` for final summaries and `redesign` for two sequential review roles. Prefix a task with a role ID and a colon to assign it directly.
 - `routing.json` lists model choices and allowed IDs by role, for example `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`. Replace placeholders with valid local values. Effort is optional. Missing or empty permissions disable switching.
-- `preferences.json` sets defaults for `ownerName`, `language`, `showCompleted`, `tasksExpanded`, `chartCollapsed` and `chartView` (`departments` or `reporting`). Existing local choices take precedence.
+- `preferences.json` sets defaults for `ownerName`, `language`, `theme` (`classic`, `paper`, `sage` or `dusk`), `showCompleted`, `tasksExpanded`, `chartCollapsed` and `chartView` (`departments` or `reporting`). Existing local choices take precedence.
 
 The worker reloads linked files on refresh. If a linked file is invalid or missing, the board warns you and disables switching. The link lives in `%APPDATA%\Team Pulse\source.json` on Windows. Use `node scripts/profile.mjs export <new-directory>` to save only the four files, `import <directory>` to link a managed copy or `unlink` to return to generic defaults. Unlinking removes profile restrictions. Exports can contain private team data. Chats, goals and individual overrides stay in Orca.
 

@@ -46,6 +46,7 @@ orca plugin install . --json
 
 ## 日常使用
 
+- **切换主题**　在顶部选择「暖纸」「雾绿」「暮紫」或原有的「经典深蓝」。侧栏与主看板共享选择，重启后仍会保留。
 - **查看团队**　在图表顶部切换「按部门」和「按汇报层级」。拖动背景平移，滚轮或双指缩放，按 Home 恢复全景。可收起组织图，扩大任务列表空间。
 - **打开对话**　成员详情直达主会话，历史记录跳到指定对话。发送消息沿用主会话，派工创建新会话。两种发送都可能启动真实的 Agent 工作。
 - **展开任务**　在任务列表顶部选择「全部展开」或「全部折叠」。新任务会沿用已保存的显示方式。点击任务标题可单独切换，展开后可打开对应会话。与事项关联的子任务可打开所属事项的会话。
@@ -88,7 +89,7 @@ node scripts/profile.mjs status
 - 同一文件中，岗位可用 `title` 设置汇报图显示名。用 `units` 数组分组，例如 `{"id":"studio","name":"设计中心","parent":"lead","members":["artist"]}` 将设计师放在负责人下的设计中心。上级也可填另一分组的 ID，成员的 `reportsTo` 需指向该分支最近的上级岗位。仅标注信息来源时设为 `"kind":"source"`，省略成员。这些节点不会新增 Bot、连接账号或接收任务。
 - `projects.json` 按顺序匹配项目、业务和专长关键词，对应 `project`、`service` 和 `specialty`。可指定兜底协调人 `coordinator`、最终汇报人 `reporter` 和改版的两位前置负责人 `redesign`。任务开头可用岗位 ID 加冒号直接指定。
 - `routing.json` 定义模型和各岗位可选项。示例为 `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`。请替换成本机可用值，`effort` 可省略。未授权或空列表会禁用切换。
-- `preferences.json` 提供 `ownerName`、`language`、`showCompleted`、`tasksExpanded`、`chartCollapsed` 和 `chartView`（`departments` 或 `reporting`）的默认值。已有本地偏好优先。
+- `preferences.json` 提供 `ownerName`、`language`、`theme`（`classic`、`paper`、`sage` 或 `dusk`）、`showCompleted`、`tasksExpanded`、`chartCollapsed` 和 `chartView`（`departments` 或 `reporting`）的默认值。已有本地偏好优先。
 
 刷新看板即可读取更新。关联文件损坏或缺失时看板提示异常并禁用切换。Windows 的关联记录位于 `%APPDATA%\Team Pulse\source.json`。用 `node scripts/profile.mjs export <新目录>` 导出四份文件，`import <目录>` 导入独立副本，`unlink` 恢复通用默认行为并解除配置限制。导出文件可能含团队隐私。对话、目标和个人偏好留在 Orca。
 

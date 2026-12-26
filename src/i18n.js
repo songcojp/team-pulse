@@ -8,6 +8,7 @@ import lang6 from './locales/fr.json' with {type:'json'}
 import lang7 from './locales/de.json' with {type:'json'}
 import lang8 from './locales/pt-BR.json' with {type:'json'}
 export {languages,validLanguage,resolveLanguage} from '../worker/languages.mjs'
+export {themes,validTheme} from '../worker/data.mjs'
 export const words={
   'en':lang0,
   'zh-CN':lang1,

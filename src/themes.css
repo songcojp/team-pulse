@@ -1,0 +1,59 @@
+/* Classic keeps the component fallbacks. SVG strokes and live effects inherit the
+   same tokens as the controls so changing the palette never rebuilds the graph. */
+:root{
+  --team-1:#67f6e0;--team-2:#9ec9ff;--team-3:#d0afff;
+  --team-4:#ffc18c;--team-5:#ffaacb;--team-6:#c3f38a;
+  --report-rail:#83ceca;--team-rail:#8daec8;--unassigned-rail:#d4a45d;
+  --task-flash:#245057
+}
+:root[data-theme=paper]{
+  color-scheme:only light;
+  --bg:#f1eadc;--tile:#faf5e9;--field:#fdf9ef;--canvas:#ebe4d5;
+  --text:#302c24;--secondary-text:#484336;--sub:#5a5141;--line:#a49b87;--rule:#c7bda7;
+  --mint:#205541;--accent-soft:#dce6d6;--accent-border:#638270;--on-accent:#faf6e9;
+  --working:#12563f;--blocked:#982f27;--waiting:#7e4506;
+  --done:#355576;--idle:#5c5549;--paused:#675174;
+  --team-1:#205541;--team-2:#294e76;--team-3:#644177;
+  --team-4:#764011;--team-5:#883247;--team-6:#46561e;
+  --task-flash:#d3e1cf
+}
+:root[data-theme=sage]{
+  color-scheme:only light;
+  --bg:#dce8e3;--tile:#edf4ef;--field:#f2f8f4;--canvas:#d2e1da;
+  --text:#1b3330;--secondary-text:#2d4945;--sub:#405752;--line:#869e94;--rule:#acc2b9;
+  --mint:#075660;--accent-soft:#c5e1dc;--accent-border:#4e807c;--on-accent:#edf9f4;
+  --working:#0c5742;--blocked:#922e36;--waiting:#764007;
+  --done:#304e7c;--idle:#405754;--paused:#594972;
+  --team-1:#064f50;--team-2:#1c507b;--team-3:#553e73;
+  --team-4:#6f4114;--team-5:#7b3049;--team-6:#39551d;
+  --task-flash:#bddbd4
+}
+:root[data-theme=dusk]{
+  --bg:#22232d;--tile:#30313e;--field:#292a37;--canvas:#252632;
+  --text:#ece8e6;--secondary-text:#d5d1dd;--sub:#bebccd;--line:#68697d;--rule:#515366;
+  --mint:#cec1f5;--accent-soft:#45415e;--accent-border:#9184bc;--on-accent:#29233d;
+  --working:#8adbc3;--blocked:#ffaaa2;--waiting:#f4c582;
+  --done:#aec7ee;--idle:#bcbecf;--paused:#d9b9d1;
+  --team-1:#94dfcc;--team-2:#a8caff;--team-3:#d4bdfa;
+  --team-4:#f3c698;--team-5:#f4b7ca;--team-6:#c3dc9d;
+  --task-flash:#48435e
+}
+:root:is([data-theme=paper],[data-theme=sage],[data-theme=dusk]){
+  --heading:var(--text);--muted:var(--sub);--field-border:var(--line);
+  --alternate:color-mix(in srgb,var(--text) 4%,var(--tile));
+  --hover:color-mix(in srgb,var(--mint) 9%,var(--tile));
+  --card:var(--tile);--panel:var(--tile);--badge:var(--field);
+  --accent-text:var(--mint);--accent-fill:var(--mint);--selected:var(--hover);
+  --disc-ink:var(--text);--disc-strength:8%;--selection-strength:9%;--dimmed:.82;
+  --caution-text:var(--waiting);--caution-fill:var(--waiting);
+  --caution-bg:color-mix(in srgb,var(--waiting) 7%,var(--tile));
+  --caution-border:color-mix(in srgb,var(--waiting) 55%,var(--tile));
+  --switch-track:var(--sub);--switch-thumb:var(--on-accent);--switch-on:var(--mint);
+  --dispatch:var(--working);--collaboration:var(--team-3);--message:var(--team-2);
+  --team-rail:var(--sub);--report-rail:var(--mint);--unassigned-rail:var(--waiting);
+  --canvas-glow:transparent;--grid-dot:color-mix(in srgb,var(--sub) 17%,transparent);
+  --glow:color-mix(in srgb,var(--mint) 12%,transparent);
+  --orbit:color-mix(in srgb,var(--working) 40%,transparent);--sweep:var(--text);
+  --pulse:color-mix(in srgb,var(--working) 60%,transparent);--pulse-end:transparent;
+  --beam-core:var(--text);--card-shadow:#1c243214;--modal-shadow:#1b182533;--veil:#12121c70
+}

@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import {loadProfile} from './profile.mjs'
 import {reportingAfter,reportingTree} from './organization.mjs'
 import {changeOrganizationDraft,organizationTeams,publicOrganizationDraft} from './organization-draft.mjs'
-import { botRows,mapAgents,preferencesAfter,local,settings,historyRows } from './data.mjs'
+import { botRows,mapAgents,preferencesAfter,local,settings,validTheme,historyRows } from './data.mjs'
 
 import {fileURLToPath} from 'node:url'
 import {localMetadata} from './local.mjs'
@@ -152,6 +152,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     catch {flags.partial=true}
     targets=next
     last={at,teams,planning:config.planning,profile:config.state,bots,tasks:work,missions,error:null,...flags,language,
+      theme:validTheme(prefs.theme)?prefs.theme:'classic',
       ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,chartView:prefs.chartView||'departments',
       organization:tree,organizationDraft:publicOrganizationDraft(prefs.organizationDraft,organization),
       showCompleted:prefs.showCompleted??true,tasksExpanded:prefs.tasksExpanded===true,...activity()}

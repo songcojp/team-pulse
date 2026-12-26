@@ -1,4 +1,6 @@
 import {validLanguage} from './languages.mjs'
+export const themes=['classic','paper','sage','dusk']
+export const validTheme=value=>themes.includes(value)
 export function teamFor(name,roles=[]) {
   return roles.find(role=>role.name===name)?.team || 'other'
 }
@@ -59,6 +61,7 @@ export function settings(input,old) {
   for(const [key,value] of Object.entries(input)) {
     if(key==='language' && validLanguage(value)) updated.language=value
     else if(['showCompleted','tasksExpanded','chartCollapsed'].includes(key) && typeof value==='boolean') updated[key]=value
+    else if(key==='theme' && validTheme(value)) updated.theme=value
     else if(key==='chartView' && ['departments','reporting'].includes(value)) updated.chartView=value
     else if(key==='ownerName' && typeof value==='string' && value.length<=40 && !/[\u0000-\u001f\u007f]/.test(value)) updated.ownerName=value.trim()
     else throw Error('Invalid setting')

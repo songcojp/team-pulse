@@ -66,6 +66,34 @@ test('local overrides survive worker recreation, reset and do not mutate input',
   assert.equal(after.bots.find(b=>b.id==='A').team,'design')
   assert.equal(after.tasks[0].pinned,false)
 })
+test('theme applies across restarts without overwriting other settings or a linked profile',async()=>{
+  const s=setup()
+  assert.equal((await s.run('read')).theme,'classic')
+  const data=readFiles('examples/demo')
+  data.preferences.theme='paper'
+  const profile=validate(data)
+  const linked=setup(undefined,profile)
+  assert.equal((await linked.run('read')).theme,'paper')
+  await linked.run('settings',{tasksExpanded:true,chartView:'reporting',language:'ja'})
+  for(const theme of ['sage','dusk','classic','paper']){
+    await linked.run('settings',{theme})
+    linked.reset()
+    const board=await linked.run('read')
+    assert.equal(board.theme,theme)
+    assert.equal(board.tasksExpanded,true)
+    assert.equal(board.chartView,'reporting')
+    assert.equal(board.language,'ja')
+    assert.equal(profile.defaults.theme,'paper')
+  }
+  for(const theme of ['dark','constructor',null,{},['paper'],true]){
+    await assert.rejects(linked.run('settings',{language:'en',theme}))
+  }
+  const after=await linked.run('read')
+  assert.equal(after.language,'ja')
+  assert.equal(after.theme,'paper')
+  data.preferences.theme='unknown'
+  assert.throws(()=>validate(data))
+})
 test('task display defaults to collapsed and persists independently of chart and filters',async()=>{
   const s=setup()
   assert.equal((await s.run('read')).tasksExpanded,false)

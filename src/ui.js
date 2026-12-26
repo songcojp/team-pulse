@@ -11,8 +11,8 @@
   })[c])
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
   const keyOf = value => String(value ?? '')
-  const colors = ['#67f6e0','#9ec9ff','#d0afff','#ffc18c','#ffaacb','#c3f38a']
-  const eventColors = {dispatch:'#6affdc',collaboration:'#c8a1ff',message:'#7ebfff'}
+  const colors = Array.from({length:6},(_,i)=>`var(--team-${i+1})`)
+  const eventColors = {dispatch:'var(--dispatch)',collaboration:'var(--collaboration)',message:'var(--message)'}
   const activeStates = ['working','blocked','waiting']
   const knownStates = [...activeStates,'done','closed','idle','paused']
   const isComplete = task => task.state === 'done' || task.state === 'closed'
@@ -22,7 +22,12 @@
   const taskOrder = (a,b) => Number(!!b.pinned) - Number(!!a.pinned) ||
     Number(isComplete(a)) - Number(isComplete(b)) || latestFirst(a,b)
 
-  const {words,languages,validLanguage,resolveLanguage}=pulse.i18n
+  const {words,languages,validLanguage,resolveLanguage,themes,validTheme}=pulse.i18n
+  for(const value of themes){
+    const entry = new Option('',value)
+    entry.dataset.i18n = 'theme_'+value
+    $('theme').append(entry)
+  }
   for(const [value,label] of Object.entries(languages)){
     const option=document.createElement('option')
     option.value=option.lang=value
@@ -495,7 +500,7 @@
         order.push(node)
       }
       for (const {from,to,points} of tree.edges) {
-        const color = from===undefined ? '#d4a45d' : teamColors.get(bots.get(from)?.team) || '#83ceca'
+        const color = from===undefined ? 'var(--unassigned-rail)' : teamColors.get(bots.get(from)?.team) || 'var(--report-rail)'
         rail(from===undefined ? 'unassigned' : from ?? 'owner',to,color,points)
       }
     }
@@ -538,7 +543,7 @@
         rail('team:'+parent,'team:'+id,color,narrow
           ? [[ancestor.x,ancestor.y+ancestor.h/2],[box.x-22,ancestor.y+ancestor.h/2],[box.x-22,cy],[box.x,cy]]
           : [[x,bottom],[x,elbow],[cx,elbow],[cx,box.y]])
-      }else rail('owner',`team:${id}`,'#8daec8',narrow
+      }else rail('owner',`team:${id}`,'var(--team-rail)',narrow
         ? [[center,rootY],[center,69],[14,69],[14,cy],[box.x,cy]]
         : [[center,rootY],[center,78],[cx,78],[cx,box.y]])
       if (narrow) cursor += box.h+gap
@@ -1274,6 +1279,7 @@
       events:Array.isArray(next.events) ? next.events : []
     }
     syncLost = !!data.error
+    if (!preferences.has('theme')) applyTheme(validTheme(data.theme) ? data.theme : 'classic')
     if (!preferences.has('ownerName')) {
       orgPrefs.ownerName = typeof data.ownerName === 'string' ? data.ownerName.trim().slice(0,40) : ''
     }
@@ -1313,7 +1319,42 @@
       const changed = new Set(data.tasks.filter(job =>
         previous.get(keyOf(job.id)) !== `${job.state}|${job.botId}`).map(job => keyOf(job.id)))
       const rows = all('[data-task]').filter(el => changed.has(el.dataset.task))
-      if (rows.length) window.Motion.animate(rows,{backgroundColor:['#245057','#24505700']},{duration:1.2})
+      if (rows.length) {
+        const flash = getComputedStyle(document.documentElement).getPropertyValue('--task-flash').trim()
+        window.Motion.animate(rows,{backgroundColor:[flash,flash+'00']},{duration:1.2})
+      }
+    }
+  }
+
+  function applyTheme(value) {
+    const root = document.documentElement
+    if (root.dataset.theme!==value) {
+      // Resolve text and background together, without cancelling live animations.
+      root.classList.add('changingTheme')
+      root.dataset.theme = value
+      void document.body.offsetWidth
+      root.classList.remove('changingTheme')
+    }
+    $('theme').value = value
+    $('theme').disabled = !received || preferences.has('theme')
+  }
+
+  $('theme').onchange = async e => {
+    const theme = e.target.value
+    if (!validTheme(theme) || preferences.has('theme')) return
+    const previous = document.documentElement.dataset.theme
+    preferences.set('theme',theme)
+    failure = ''
+    applyTheme(theme)
+    try {
+      await pulse.settings({theme})
+    } catch {
+      failure = 'settingsError'
+      applyTheme(previous)
+    } finally {
+      preferences.delete('theme')
+      applyTheme(document.documentElement.dataset.theme)
+      warn()
     }
   }
 

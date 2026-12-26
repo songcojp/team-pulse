@@ -23,7 +23,9 @@ const client = await build({
   target:'chrome120', write:false, minify:true, legalComments:'none',
 })
 const ui=await text('src/ui.js')
-const html=await text('src/index.html')
+const [template,themes]=await Promise.all([text('src/index.html'),text('src/themes.css')])
+if(!template.includes('</style>'))throw Error('Panel styles missing')
+const html=template.replace('</style>',()=>themes+'\n</style>')
 const tag='<script src="./ui.js"></script>'
 if(!html.includes(tag))throw Error('UI entry tag missing')
 const bundle=client.outputFiles[0].text+'\n;\n'+ui

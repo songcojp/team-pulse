@@ -7,7 +7,7 @@ import {readFiles,validate} from '../worker/profile.mjs'
 import {reportingAfter,reportingTree} from '../worker/organization.mjs'
 const demo=validate(readFiles('examples/demo'))
 const {teams,planning}=demo
-import {teamFor} from '../worker/data.mjs'
+import {teamFor,themes} from '../worker/data.mjs'
 import {createMission,decide} from '../worker/command.mjs'
 
 import {words,languages} from '../src/i18n.js'
@@ -42,6 +42,28 @@ const tasks=[
 ].map(([botId,state,title],i)=>({id:'s'+i,botId,state,title,updatedAt:Date.now()-i*90000,project:'Example',agent:bots.find(b=>b.id===botId).agent,pinned:false,canFocus:true}))
 const fixture={at:Date.now(),teams,planning,bots,tasks,events:[],eventsAvailable:true,language:'auto',showCompleted:true,partial:false,error:null,
   organization:reportingTree(bots,demo.roles),chartView:'departments'}
+// Exercise the shipped CSS after the browser resolves the theme variables.
+async function checkReadingContrast(page,theme){
+  const ratios=await page.evaluate(()=>{
+    const root=getComputedStyle(document.documentElement)
+    const ctx=document.createElement('canvas').getContext('2d')
+    function luminance(name){
+      const color=root.getPropertyValue('--'+name).trim()
+      if(!CSS.supports('color',color))throw Error('Missing color '+name)
+      ctx.fillStyle=color
+      ctx.fillRect(0,0,1,1)
+      return [...ctx.getImageData(0,0,1,1).data].slice(0,3).map(c=>c/255)
+        .map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
+        .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],.05)
+    }
+    return ['bg','tile'].flatMap(bg=>['text','sub','working','waiting','blocked','done','idle','paused'].map(fg=>{
+      const ratio=luminance(fg)/luminance(bg)
+      return [fg,bg,Math.max(ratio,1/ratio)]
+    }))
+  })
+  for(const [fg,bg,ratio] of ratios)assert.ok(ratio>=4.5,[theme,fg,bg,ratio].join(' '))
+}
+
 // Compare actual animations with the roster, including paused Bots and cached offline data.
 async function verifyBotMotion(page,expected=['10','21','31']){
   const result=await page.locator('#map .node').evaluateAll(nodes=>{
@@ -254,6 +276,45 @@ try {
     assert.equal(await page.locator('#graphTitle').textContent(),words[code].graph)
     assert.equal(await page.locator('#assignBot').textContent(),words[code].assign)
   }
+  if(width===1440 || width===320){
+    const picker=page.locator('#theme')
+    const checkTheme=async theme=>{
+      await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme &&
+        document.querySelector('#theme').value===theme && !document.querySelector('#theme').disabled,theme)
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    }
+    assert.deepEqual(await picker.locator('option').evaluateAll(opts=>opts.map(o=>o.value)),themes)
+    await checkTheme('classic')
+    const backgrounds=new Set()
+    const headerColors=()=>page.locator('#commandToggle,.orgOwner,.orgTeam').evaluateAll(nodes=>
+      nodes.map(node=>getComputedStyle(node).color))
+    for(const theme of themes){
+      await select('#theme',theme)
+      await checkTheme(theme)
+      backgrounds.add(await page.evaluate(()=>getComputedStyle(document.documentElement).backgroundColor))
+      if(theme!=='classic'){
+        assert.equal(await page.evaluate(()=>window.board.theme),theme)
+        await page.evaluate(()=>window.pulse.refresh())
+        await checkTheme(theme)
+        const colors=await headerColors()
+        await checkReadingContrast(page,theme)
+        await page.screenshot({path:'artifacts/theme-'+theme+'-'+width+'.png'})
+        await wait(200)
+        assert.deepEqual(await headerColors(),colors,'text and backgrounds should change together')
+        await verifyBotMotion(page)
+      }
+    }
+    assert.equal(backgrounds.size,themes.length)
+    await page.evaluate(()=>{window.rejectSettings=true})
+    await select('#theme','paper')
+    await page.waitForSelector('#warning')
+    await checkTheme('dusk')
+    await page.evaluate(()=>{window.rejectSettings=false;window.board.theme='sage';return window.pulse.refresh()})
+    await checkTheme('sage')
+    await select('#theme','classic')
+    await checkTheme('classic')
+    await page.waitForSelector('#warning',{state:'hidden'})
+  }
   if(width===1440)await language('en')
   await page.screenshot({path:'artifacts/organization-'+width+'.png'})
   if(width===1440)await language('zh-CN')
@@ -356,6 +417,7 @@ try {
     for(const code of Object.keys(languages)){
       await language(code)
       assert.equal(await page.locator('#commandTitle').textContent(),words[code].command)
+      assert.deepEqual(await page.locator('#theme option').allTextContents(),themes.map(key=>words[code]['theme_'+key]))
       assert.equal(await page.locator('#steps [data-field=botId]').first().inputValue(),'10')
       assert.equal(await page.locator('#steps [data-field=task]').first().inputValue(),'10 Cloudleaf 发布准备')
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,code+' layout at '+width)
@@ -577,7 +639,7 @@ try {
   await count('.orgOwner,.orgTeam,#map .node,#lines .route:not(.eventLine)',0)
   await page.waitForSelector('#graphEmpty')
   assert.deepEqual(errors,[])
-  console.log('OK',width,'command center, chat, items, workers, composer, records, owner, collapse, graph, localization, filters, events, history, switch, focus, pin, teams, recovery, escaping')
+  console.log('OK',width,'themes, command center, chat, items, workers, composer, records, owner, collapse, graph, localization, filters, events, history, switch, focus, pin, teams, recovery, escaping')
   await page.close()
  }
  if(!record) for(const width of [1440,400,320]){
