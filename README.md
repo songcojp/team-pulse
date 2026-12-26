@@ -8,6 +8,23 @@ Team Pulse is an independent plugin for [Orca Desktop](https://github.com/stably
 
 All screenshots use a fictional roster, simulated tasks and sample messages. The dashboard itself uses your local roster.
 
+## Main features
+
+- **Departments and reporting lines.** Group Bots by function or see who reports to whom. Open any Bot to see its responsibilities, status and work.
+- **Visual organization setup.** Start with the local roster, place unassigned Bots under the Owner, then drag a Bot onto its manager. You can also choose a member and manager from dropdowns.
+- **Live event trails.** Follow dispatches, collaboration and messages along color-coded paths. Preview the animation on demand. Reduced-motion settings show static paths.
+- **Dispatch and review.** Turn goals into assignments with dependencies, track items and subtasks, and accept reports or send them back for revision.
+
+| Reporting lines | Edit reporting lines |
+| --- | --- |
+| ![Reporting chart with manager-to-member lines and role responsibilities](docs/reporting.png) | ![Reporting chart in edit mode with member and manager controls](docs/reporting-edit.png) |
+| **Live event trails** | **Owner command center** |
+| ![Color-coded dispatch, collaboration and message paths](docs/flow.png) | ![Assignment plan and review status](docs/command.png) |
+| **Assign a task** | **Bot collaboration history** |
+| ![New task addressed to a sample bot](docs/assign.png) | ![Collaboration history](docs/preview.png) |
+
+[View the collapsed task list](docs/collapsed.png)
+
 ## Install
 
 Use Orca Desktop **1.4.323 or newer**, with its local CLI available as `orca` on Windows. Windows is the verified platform. The packaged plugin needs no npm install.
@@ -26,7 +43,7 @@ The plugin ID stays `pulse`. New dashboards use `.teampulse`. Existing `.orcapul
 
 ## Try it
 
-- **Explore the chart.** Select a department or bot. Drag to pan, zoom with the wheel or pinch, and press Home to reset. Collapse the chart for a larger task list.
+- **Explore the chart.** Switch between **Departments** and **Reporting lines** at the top of the chart. Drag the background to pan, zoom with the wheel or pinch, and press Home to reset. Collapse the chart for a larger task list.
 - **Choose a conversation.** Open chat focuses the bot’s Home chat. A history entry opens its own chat. Message sends to Home. Assign task starts a separate handoff. Either send can start real agent work.
 - **Follow the work.** Items, dispatched subtasks and chats have separate records. A lead can have a quiet Home chat and active workers elsewhere. The dashboard keeps open items and recent activity, with separate item and subtask filters. Completed work normally remains visible for 24 hours.
 - **Review a goal.** Select the owner or **Command**, enter one objective per line and choose **Build plan**. Local rules suggest recipients without sending anything. Review up to 12 steps, edit assignments, set priority and a deadline, and choose dependencies. Dispatch starts the independent steps. Accepting a prerequisite automatically sends the next eligible task with report excerpts.
@@ -35,17 +52,11 @@ The plugin ID stays `pulse`. New dashboards use `.teampulse`. Existing `.orcapul
 
 A delivery receipt only confirms submission. A tagged item with a completion note can enter review. Check the evidence, request a revision in a fresh chat or accept the step. If a bot omits its tag, verify the result in its chat and record it manually. Check an uncertain delivery before resending. Progress measures accepted steps. The objective closes when all steps have been accepted.
 
-| Plan and review · 简体中文 | Event flow · 日本語 |
-| --- | --- |
-| ![Owner command center](docs/command.png) | ![Animated handoffs and collaboration](docs/flow.png) |
-| **Assign a task · English** | **Bot activity · Español** |
-| ![New task addressed to a sample bot](docs/assign.png) | ![Collaboration history](docs/preview.png) |
-
-[View the collapsed task list in French](docs/collapsed.png)
-
 ## Team setup and languages
 
 On first use, local bots appear in **Ungrouped**. No naming convention is required. The planner recognizes names and specialties. Review every suggestion and assign unresolved steps manually. Agent choices come from observed local bindings. Verify model access before confirming a switch.
+
+In **Reporting lines**, open the editor and initialize the chart to place unassigned Bots directly under the Owner. Existing reporting lines stay in place. Drag a member onto its new manager or use the dropdowns, then switch back to Departments to see the same team memberships. Reporting edits and the selected view are saved in local plugin storage.
 
 **Optional team profile** · From the extracted package or source checkout, use Node.js 24. Keep the profile outside the plugin and any public repository. The [fictional example](examples/demo) is never linked automatically.
 
@@ -57,10 +68,10 @@ node scripts/profile.mjs link "$env:APPDATA\MyTeam"
 node scripts/profile.mjs status
 ```
 
-- `organization.json` maps stable role IDs to exact Bot names and teams. Teams support an optional `parent` ID and a name string or language map with an English fallback. Unknown names stay ungrouped. Board moves are local overrides.
+- `organization.json` maps stable role IDs to exact Bot names and teams. Teams accept an optional `parent` team ID and a name string or language map with an English fallback. Roles accept `reportsTo` with a manager's role ID or `null` for the Owner. Omit it to leave reporting unassigned. Dashboard edits override the linked profile locally.
 - `projects.json` matches literal keywords in ordered `project`, `service` and `specialty` rules. Use `coordinator` for unmatched work, `reporter` for final summaries and `redesign` for two sequential review roles. Prefix a task with a role ID and a colon to assign it directly.
 - `routing.json` lists model choices and allowed IDs by role, for example `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`. Replace placeholders with valid local values. Effort is optional. Missing or empty permissions disable switching.
-- `preferences.json` sets defaults for `ownerName`, `language`, `showCompleted` and `chartCollapsed`. Existing local choices take precedence.
+- `preferences.json` sets defaults for `ownerName`, `language`, `showCompleted`, `chartCollapsed` and `chartView` (`departments` or `reporting`). Existing local choices take precedence.
 
 The worker reloads linked files on refresh. If a linked file is invalid or missing, the board warns you and disables switching. The link lives in `%APPDATA%\Team Pulse\source.json` on Windows. Use `node scripts/profile.mjs export <new-directory>` to save only the four files, `import <directory>` to link a managed copy or `unlink` to return to generic defaults. Unlinking removes profile restrictions. Exports can contain private team data. Chats, goals and individual overrides stay in Orca.
 

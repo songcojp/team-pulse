@@ -60,6 +60,7 @@ export function settings(input,old) {
     if(key==='language' && validLanguage(value)) updated.language=value
     else if(key==='showCompleted' && typeof value==='boolean') updated.showCompleted=value
     else if(key==='chartCollapsed' && typeof value==='boolean') updated.chartCollapsed=value
+    else if(key==='chartView' && ['departments','reporting'].includes(value)) updated.chartView=value
     else if(key==='ownerName' && typeof value==='string' && value.length<=40 && !/[\u0000-\u001f\u007f]/.test(value)) updated.ownerName=value.trim()
     else throw Error('Invalid setting')
   }

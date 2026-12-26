@@ -130,6 +130,15 @@
       assignments.get(id).push(task)
     }
     for (const jobs of assignments.values()) jobs.sort(latestFirst)
+    reporting.parents = new Map(Object.entries(data.organization?.parents || {}))
+    if (reporting.revision !== data.organization?.revision) {
+      if (!reporting.saving && (reporting.member || reporting.drag)) {
+        reporting.member = ''
+        cancelReportDrag()
+        reportNotice('reportChanged','error')
+      }
+      reporting.revision = data.organization?.revision
+    }
   }
 
   const jobsOf = id => assignments.get(id) || []
@@ -220,6 +229,7 @@
     g.min = Math.max(.02,Math.min(.25,fitted * .65))
     const reading = Math.min(1.15,w/g.width)
     g.scale = mode === 'auto' && org.narrow && org.open ? reading : Math.min(1.18,fitted)
+    if (mode==='auto' && isReporting() && org.mode!=='full') g.scale = reading
     g.scale = clamp(g.scale,g.min,g.max)
     g.x = (w - g.width * g.scale) / 2
     g.y = Math.max(0,(h - g.height * g.scale) / 2)
@@ -301,20 +311,20 @@
     const side = org.narrow ? 1 : -1
     const port = p => [p.x + (side > 0 ? p.w : 0),p.y+p.h/2+offset]
     const [sx,sy] = port(a), [tx,ty] = port(b)
-    const lane = x => x + side*(12+offset)
+    const lane = (x,p) => isReporting() ? p.lane+offset : x + side*(12+offset)
     let points
     if (a === b || (sx === tx && sy === ty)) {
-      points = [[sx,sy-9],[lane(sx),sy-9],[lane(sx),sy+9],[sx,sy+9]]
+      points = [[sx,sy-9],[lane(sx,a),sy-9],[lane(sx,a),sy+9],[sx,sy+9]]
     } else if (org.narrow || a.col === b.col) {
-      const x = org.narrow ? graph.width-10+offset : lane(sx)
+      const x = org.narrow ? graph.width-10+offset : lane(sx,a)
       points = [[sx,sy],[x,sy],[x,ty],[tx,ty]]
     } else {
       const y = org.bridge+offset
-      points = [[sx,sy],[lane(sx),sy],[lane(sx),y],
-        [lane(tx),y],[lane(tx),ty],[tx,ty]]
+      points = [[sx,sy],[lane(sx,a),sy],[lane(sx,a),y],
+        [lane(tx,b),y],[lane(tx,b),ty],[tx,ty]]
     }
     const end = points.at(-1)
-    return {d:roundedPath(points),tx:end[0],ty:end[1]}
+    return {d:roundedPath(points),tx:end[0],ty:end[1],destination:b}
   }
 
   function orgPlace(el,p) {
@@ -361,8 +371,10 @@
   function layout() {
     const g = graph, w = viewport.clientWidth, h = viewport.clientHeight
     if (!w || !h) return
-    const narrow = org.mode === 'compact' ||
-      (org.mode === 'auto' && w < 1012)
+    const reports = isReporting()
+    const columns = org.mode==='compact' ? 1 : org.mode==='full' ? 6 : clamp(Math.floor(w/226),1,6)
+    const narrow = !reports && (org.mode === 'compact' ||
+      (org.mode === 'auto' && w < 1012))
     const groups = new Map(orgIds.map(id => [id,[]]))
     for (const id of teams.keys()) {
       if (!groups.has(id)) groups.set(id,[])
@@ -374,14 +386,15 @@
     for (const [id,list] of groups) {
       if (!list.length && !orgIds.includes(id)) groups.delete(id)
     }
-    const changedMode = org.narrow !== narrow
+    if (reports) groups.clear()
+    const changedMode = org.narrow !== narrow || reports !== viewport.classList.contains('reporting')
     org.narrow = narrow
     if (!narrow || !groups.has(org.open) || !bots.size) org.open = ''
     if (changedMode) {
       g.mode = 'auto'
       if (narrow && selected) org.open = bots.get(selected)?.team || ''
     }
-    const signature = JSON.stringify([locale,narrow,org.open,
+    const signature = JSON.stringify([locale,narrow,org.open,reports && [columns,reporting.revision,[...bots.keys()]],
       [...groups].map(([id,list]) => [id,orgName(id),departments.get(id)?.parent,teamColors.get(id),list.map(b => b.id)])])
     for (const [id,el] of org.headers) {
       el.setAttribute('aria-pressed',String(narrow ? org.open === id : team === id))
@@ -401,6 +414,7 @@
     g.rails = []
     $('effects').replaceChildren()
     viewport.classList.toggle('orgCompact',narrow)
+    viewport.classList.toggle('reporting',reports)
     const map = $('map')
     const order = []
     const rail = (from,to,color,points) =>
@@ -409,12 +423,13 @@
     const count = groups.size
     const rows = Math.max(0,...[...groups.values()].map(list => list.length))
     const levels = Math.max(0,...data.teams.map(t=>t.depth || 0))
-    const width = narrow ? 312+levels*16 : count*pitch+pad*2
-    const owner = {x:width/2-92,y:12,w:184,h:48}
+    const tree = reports && bots.size ? pulse.reportLayout([...bots.keys()],reporting.parents,columns) : null
+    const width = tree ? tree.width : narrow ? 312+levels*16 : count*pitch+pad*2
+    const owner = tree ? tree.positions.get(null) : {x:width/2-92,y:12,w:184,h:48}
     const center = width/2
     const rootY = owner.y+owner.h
     const teamY = 96, teamH = 54, firstY = 176+levels*82
-    org.bridge = firstY-13
+    org.bridge = tree ? rootY+16 : firstY-13
     let cursor = 80, col = 0
 
     if (!org.owner) {
@@ -442,6 +457,29 @@
       }
     }
 
+    $('unassignedRoot')?.remove()
+    if (tree) {
+      for (const [id,box] of tree.positions) {
+        if (id===null) continue
+        if (id===undefined) {
+          const heading = document.createElement('div')
+          heading.id = 'unassignedRoot'
+          heading.innerHTML = `<span>${esc(t('unassigned'))}</span><span class="orgCount">${box.count}</span>`
+          orgPlace(heading,box)
+          order.push(heading)
+          continue
+        }
+        const node = g.nodes.get(id)
+        node.hidden = false
+        g.positions.set(id,box)
+        orgPlace(node,box)
+        order.push(node)
+      }
+      for (const {from,to,points} of tree.edges) {
+        const color = from===undefined ? '#d4a45d' : from===null ? '#83ceca' : teamColors.get(bots.get(from).team)
+        rail(from===undefined ? 'unassigned' : from ?? 'owner',to,color,points)
+      }
+    }
     if (bots.size) for (const [id,list] of groups) {
       const color = teamColors.get(id) || colors[col%colors.length]
       const left = pad+col*pitch
@@ -514,7 +552,7 @@
       if (map.children[i] !== order[i]) map.insertBefore(order[i],map.children[i] || null)
     }
     g.width = bots.size ? width : 0
-    g.height = !bots.size ? 0 : narrow ? cursor+4 : firstY+rows*96+4
+    g.height = !bots.size ? 0 : tree ? tree.height : narrow ? cursor+4 : firstY+rows*96+4
     world.style.width = `${g.width}px`
     world.style.height = `${g.height}px`
     for (const id of ['lines','effects']) {
@@ -555,6 +593,8 @@
     for (const [id,node] of graph.nodes) {
       if (!bots.has(id)) { node.remove(); graph.nodes.delete(id) }
     }
+    const reports = isReporting(), counts = new Map()
+    if (reports) for (const id of reporting.parents.values()) counts.set(id,(counts.get(id)||0)+1)
     for (const b of bots.values()) {
       let node = graph.nodes.get(b.id)
       if (!node) {
@@ -573,19 +613,29 @@
         active.find(job => job.state === 'blocked') || active[0]
       const model = b.model || t('noModel')
       const task = current ? current.title || t('unnamed') : t('noCurrent')
-      const label = [b.name,teams.get(b.team),model,t(s),task].join(' · ')
-      node.className = `node${memberMatches(b) ? '' : ' dim'}${current ? ' on' : ''}${b.paused ? ' paused' : ''}`
+      const parent = reporting.parents.get(b.id)
+      const relationship = parent===undefined ? t('unassigned') : t('reportsTo')+' '+reportName(parent)
+      const count = counts.get(b.id)
+      const label = [b.name,b.specialty,teams.get(b.team),reports && relationship,
+        count && t('directReports',{count}),model,t(s),task].filter(Boolean).join(' · ')
+      node.classList.add('node')
+      node.classList.toggle('dim',!memberMatches(b))
+      node.classList.toggle('on',!!current)
+      node.classList.toggle('paused',!!b.paused)
       node.style.setProperty('--c',teamColors.get(b.team))
       node.style.setProperty('--s',`var(--${s})`)
       node.dataset.live = String(s === 'working')
       node.dataset.state = s
-      node.setAttribute('aria-pressed',String(b.id === selected))
-      node.setAttribute('aria-expanded',String(b.id === selected))
+      node.setAttribute('aria-pressed',String(b.id === (reporting.editing ? reporting.member : selected)))
+      node.setAttribute('aria-controls',reporting.editing ? 'reportEditor' : 'detail')
+      if (reporting.editing) node.removeAttribute('aria-expanded')
+      else node.setAttribute('aria-expanded',String(b.id === selected))
       node.setAttribute('aria-label',label)
       node.title = label
       const html = `<span class="disc">${esc(code(b))}</span>
+        ${count ? `<span class="reportCount" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v5m-5 6V7h10v6M8 7v6"/></svg>${count}</span>` : ''}
         <span class="nodeName">${esc(b.name || t('unknownMember'))}</span>
-        <span class="nodeMeta"><span class="cut mono flex">${esc(model)}</span>${status(s)}</span>
+        <span class="nodeMeta"><span class="cut flex ${reports ? 'role' : 'mono'}">${esc(reports ? b.specialty || teams.get(b.team) : model)}</span>${status(s)}</span>
         <span class="nodeTask${current ? '' : ' quiet'}"><span class="cut flex">${esc(task)}</span>
         ${active.length > 1 ? `<small>+${active.length-1}</small>` : ''}</span>`
       if (node.previousMarkup !== html) {
@@ -615,33 +665,36 @@
     renderInto('lines',`<defs>${markers}</defs><g>${rails}</g><g>${paths}</g>`)
   }
 
-  function burst(route,color,delay = 0,event = null) {
+  function burst(route,type,delay = 0,event = null) {
     const group = document.createElementNS('http://www.w3.org/2000/svg','g')
     group.setAttribute('class',event ? 'burst event' : 'burst preview')
+    group.dataset.eventType = type
     if (event) {
       group.dataset.eventId = event.id
-      group.dataset.eventType = event.type
       group.dataset.from = event.from
       group.dataset.to = event.to
     }
-    group.style.setProperty('--beam',color)
+    group.style.setProperty('--beam',eventColors[type])
+    group.style.setProperty('--travel',({dispatch:1050,collaboration:1350,message:870})[type]+'ms')
     group.style.setProperty('--delay',`${delay}ms`)
-    const {d,tx,ty} = route
+    const {d,tx,ty,destination:p} = route
     const ring = `cx="${tx}" cy="${ty}" r="7"`
     // Geometry is computed locally. Event text never enters SVG markup.
     group.innerHTML = `<path class="trail" d="${d}" pathLength="1"/>
-      <circle class="spark" r="3.5" style="offset-path:path('${d}')"/>
-      <circle class="spark" r="1.9" style="offset-path:path('${d}');animation-delay:${delay+85}ms"/>
+      <path class="trail core" d="${d}" pathLength="1"/>
+      <circle class="spark glow" r="6" style="offset-path:path('${d}')"/>
+      <circle class="spark" r="3" style="offset-path:path('${d}')"/>
+      <rect class="arrival" x="${p.x-2}" y="${p.y-2}" width="${p.w+4}" height="${p.h+4}" rx="11"/>
       <circle class="ring" ${ring}/><circle class="halo" ${ring}/>`
     $('effects').append(group)
-    setTimeout(() => group.remove(),reduce.matches ? 1100 : delay+1850)
+    setTimeout(() => group.remove(),reduce.matches ? 1100 : delay+2300)
   }
 
   function renderTraffic() {
     const available = data.eventsAvailable && !data.error
     $('trafficTitle').textContent = available ? t('traffic',{count:graph.events.length}) : t('unavailable')
     $('hint').textContent = graph.previewing ? t(reduce.matches ? 'staticPreview' : 'previewing') :
-      !available && received ? t('unavailable') : t('graphHint')
+      !available && received ? t('unavailable') : t(isReporting() ? 'reportHint' : 'graphHint')
     $('preview').querySelector('span').textContent = t(graph.previewing ? 'replay' : 'preview')
     const html = [...graph.events].reverse().map(event => {
       const from = bots.get(event.from)?.name || t('unknownMember')
@@ -678,7 +731,7 @@
       const route = routeBetween(event.from,event.to,{dispatch:-4,collaboration:0,message:4}[event.type])
       if (!route) continue
       graph.seen.set(event.id,now)
-      if (!document.hidden) burst(route,eventColors[event.type],Math.min(1200,index++*90),event)
+      if (!document.hidden) burst(route,event.type,Math.min(1200,index++*90),event)
     }
   }
 
@@ -693,7 +746,7 @@
       const route = routeBetween(from,to)
       if (!route) continue
       delay = Math.min(3000,i*125)
-      burst(route,teamColors.get(bots.get(from).team),delay)
+      burst(route,['dispatch','collaboration','message'][i%3],delay)
     }
     graph.previewing = true
     $('preview').classList.add('playing')
@@ -702,7 +755,7 @@
       graph.previewing = false
       $('preview').classList.remove('playing')
       renderTraffic()
-    },reduce.matches ? 1200 : delay+1850)
+    },reduce.matches ? 1200 : delay+2300)
   }
 
   const pointers = new Map()
@@ -710,6 +763,34 @@
   const point = e => {
     const rect = viewport.getBoundingClientRect()
     return {x:e.clientX-rect.left,y:e.clientY-rect.top}
+  }
+
+  function cancelReportDrag() {
+    const drag = reporting.drag
+    if (!drag) return
+    drag.source.classList.remove('dragSource')
+    drag.target?.classList.remove('dropTarget','invalid')
+    $('dragGuide').hidden = true
+    reporting.drag = null
+  }
+
+  function updateReportDrag(e) {
+    const drag = reporting.drag
+    const target = document.elementFromPoint(e.clientX,e.clientY)?.closest('#map .node,#map .orgOwner')
+    const parent = target?.dataset.bot ?? null
+    const invalid = createsCycle(drag.id,parent)
+    if (drag.target!==target) drag.target?.classList.remove('dropTarget','invalid')
+    drag.target = target
+    target?.classList.add('dropTarget')
+    target?.classList.toggle('invalid',invalid)
+    const guide = $('dragGuide')
+    guide.textContent = invalid ? t('reportCycle') :
+      reportName(drag.id)+(target ? ' → '+reportName(parent) : '')
+    guide.hidden = false
+    guide.classList.toggle('invalid',invalid)
+    const {x,y} = point(e)
+    guide.style.left = clamp(x+12,4,viewport.clientWidth-guide.offsetWidth-4)+'px'
+    guide.style.top = (y<guide.offsetHeight+18 ? y+16 : y-guide.offsetHeight-14)+'px'
   }
 
   function beginGesture() {
@@ -730,7 +811,13 @@
       suppressClick = false
     }
     pointers.set(e.pointerId,point(e))
-    if (pointers.size > 1) suppressClick = true
+    if (pointers.size > 1) {
+      suppressClick = true
+      cancelReportDrag()
+    } else if (reporting.editing && canEdit() && !reporting.saving) {
+      const source = e.target.closest('.node')
+      if (source) reporting.drag = {source,id:source.dataset.bot,pointer:e.pointerId}
+    }
     beginGesture()
   })
 
@@ -746,6 +833,10 @@
     if (!viewport.hasPointerCapture(e.pointerId)) {
       try { viewport.setPointerCapture(e.pointerId) } catch {}
     }
+    if (reporting.drag?.pointer===e.pointerId) {
+      reporting.drag.source.classList.add('dragSource')
+      return updateReportDrag(e)
+    }
     const scale = b && gesture.distance
       ? clamp(gesture.scale*Math.hypot(a.x-b.x,a.y-b.y)/gesture.distance,graph.min,graph.max)
       : gesture.scale
@@ -758,6 +849,14 @@
 
   function endGesture(e) {
     if (!pointers.delete(e.pointerId)) return
+    if (reporting.drag?.pointer===e.pointerId) {
+      const drag = reporting.drag
+      if (e.type==='pointerup' && suppressClick) {
+        updateReportDrag(e)
+        if (drag.target) void changeReporting('move',drag.id,drag.target.dataset.bot ?? null)
+      }
+      cancelReportDrag()
+    }
     beginGesture()
     if (!pointers.size) {
       viewport.classList.remove('dragging')
@@ -767,6 +866,7 @@
   window.addEventListener('pointerup',endGesture)
   window.addEventListener('pointercancel',endGesture)
   window.addEventListener('blur',() => {
+    cancelReportDrag()
     pointers.clear()
     gesture = null
     suppressClick = false
@@ -1118,6 +1218,7 @@
     if (!preferences.has('ownerName')) {
       orgPrefs.ownerName = typeof data.ownerName === 'string' ? data.ownerName.trim().slice(0,40) : ''
     }
+    if (!preferences.has('chartView')) orgPrefs.chartView = data.chartView==='reporting' ? 'reporting' : 'departments'
     if (!preferences.has('chartCollapsed')) {
       const nextClosed = data.chartCollapsed === true
       if (nextClosed !== orgPrefs.chartCollapsed) peekChart = false
@@ -1216,8 +1317,8 @@
 
   function revealMatch() {
     if (folded()) return
-    if (!org.narrow) return
-    if (!team && !state && !q && !botFilter) return fit()
+    if (!org.narrow && !isReporting()) return
+    if (!team && !state && !q && !botFilter) return fit(isReporting() ? 'auto' : 'fit')
     const id = [...graph.positions.keys()].find(id => memberMatches(bots.get(id)))
     if (id) revealNode(id)
     else if (team && org.headers.has(team) && org.open !== team) orgDrill(team)
@@ -1271,6 +1372,18 @@
       return
     }
     if (folded()) return
+    if (reporting.editing && $('chart').contains(e.target)) {
+      if (reporting.drag) {
+        cancelReportDrag()
+        pointers.clear()
+        gesture = null
+        viewport.classList.remove('dragging')
+      } else if (!reporting.saving) {
+        $('editReporting').click()
+        $('editReporting').focus()
+      }
+      return
+    }
     if (!$('ownerEditor').hidden) {
       if (!preferences.has('ownerName')) editOwner(false)
       return
@@ -1342,7 +1455,10 @@
     if ('chat' in d) return void act('chat',d.chat,d.session||'')
     if ('pin' in d) return void act('pin',d.pin)
     if ('focus' in d) return void act('focus',d.focus)
-    if ('bot' in d) return openDetail(d.bot,button)
+    if ('bot' in d) {
+      if (reporting.editing && button.classList.contains('node')) return chooseReport(d.bot,true)
+      return openDetail(d.bot,button)
+    }
     if ('expand' in d) {
       const key = `task:${d.container}:${d.expand}`
       if (expanded.has(key)) expanded.delete(key)
@@ -1535,17 +1651,128 @@
   }
   $('collabRefresh').onclick = loadRecords
 
-  const orgPrefs = {ownerName:'',chartCollapsed:false}
+  const orgPrefs = {ownerName:'',chartCollapsed:false,chartView:'departments'}
+  const reporting = {parents:new Map(),revision:'',editing:false,member:'',parent:null,saving:false,drag:null,notice:''}
+  const isReporting = () => orgPrefs.chartView==='reporting'
+  const reportName = id => id===null ? orgOwnerName() : bots.get(id)?.name || id
+  const canEdit = () => !!(reporting.revision && bots.size && !data.error && !preferences.has('chartView'))
+  function reportNotice(key,style='') {
+    reporting.notice = key
+    $('reportStatus').className = style
+    $('reportStatus').textContent = t(key || 'editReportHint')
+  }
+  function createsCycle(id,parent) {
+    const visited = new Set([id])
+    for (let p = parent;typeof p==='string';p=reporting.parents.get(p)) {
+      if (visited.has(p)) return true
+      visited.add(p)
+    }
+    return false
+  }
+  function renderReporting() {
+    const r = reporting
+    if (!isReporting() || folded() || !bots.size) {
+      r.editing = false
+      r.member = ''
+      cancelReportDrag()
+    }
+    for (const button of all('[data-chart-view]')) {
+      button.setAttribute('aria-pressed',String(button.dataset.chartView===orgPrefs.chartView))
+      button.disabled = !received || preferences.has('chartView') || r.saving
+    }
+    $('editReporting').hidden = !isReporting()
+    $('editReporting').disabled = (!canEdit() && !r.editing) || r.saving
+    $('editReporting').textContent = t(r.editing ? 'finishReporting' : 'editReporting')
+    $('editReporting').setAttribute('aria-pressed',String(r.editing))
+    $('reportEditor').hidden = !r.editing
+    viewport.classList.toggle('editing',r.editing)
+    $('graphHelp').textContent = t(!isReporting() ? 'graphHelp' : r.editing ? 'editReportHint' : 'reportHint')
+    if (!r.editing) return
+    const disabled = !canEdit() || r.saving
+    const count = [...bots.keys()].filter(id=>!r.parents.has(id)).length
+    const options = [...bots.keys()].map(id => option(id,reportName(id))).join('')
+    setOptions('reportMember',option('',t('chooseBot'))+options,r.member)
+    setOptions('reportParent',option('',orgOwnerName())+[...bots.keys()].map(id=>
+      option(id,reportName(id),!!r.member && createsCycle(r.member,id))).join(''),r.parent ?? '')
+    $('reportMember').disabled = disabled
+    $('reportParent').disabled = disabled || !r.member
+    $('applyReporting').disabled = disabled || !r.member || r.parents.get(r.member)===r.parent
+    $('unassignReporting').disabled = disabled || !r.parents.has(r.member)
+    $('initializeReporting').textContent = t('initializeReporting',{count,owner:orgOwnerName()})
+    $('initializeReporting').hidden = !count
+    $('initializeReporting').disabled = disabled
+    $('reportStatus').textContent = t(data.error ? 'offline' : r.saving ? 'savingReports' : r.notice || 'editReportHint')
+  }
+  function chooseReport(id,focus=false) {
+    if (!reporting.editing || reporting.saving) return
+    reporting.member = id
+    reporting.parent = reporting.parents.get(id) ?? null
+    reportNotice('')
+    renderReporting()
+    renderMap()
+    if (id && !reporting.drag) revealNode(id)
+    if (focus) $('reportParent').focus()
+  }
+  async function changeReporting(op,id=reporting.member,parent=reporting.parent) {
+    const r = reporting
+    if (!r.editing || r.saving || !canEdit()) return
+    if (op==='move') {
+      if (createsCycle(id,parent)) return reportNotice('reportCycle','error')
+      if (parent===r.parents.get(id)) return reportNotice('reportUnchanged')
+    }
+    const input = {op,revision:r.revision}
+    if (op!=='initialize') input.id = id
+    if (op==='move') input.parent = parent
+    const restore = $('reportEditor').contains(document.activeElement)
+    r.saving = true
+    renderOrgControls()
+    try {
+      await pulse.organization(input)
+      reportNotice('reportSaved','success')
+    } catch {
+      reportNotice('reportChanged','error')
+    } finally {
+      r.saving = false
+      r.member = op!=='initialize' && bots.has(id) ? id : ''
+      r.parent = r.parents.get(r.member) ?? null
+      renderOrgControls()
+      renderMap()
+      if (r.editing && r.member) revealNode(r.member)
+      if (r.editing && restore && document.activeElement===document.body) $('reportMember').focus({preventScroll:true})
+    }
+  }
+  for (const button of all('[data-chart-view]')) button.onclick = () => {
+    if (button.dataset.chartView!==orgPrefs.chartView) void saveOrg('chartView',button.dataset.chartView)
+  }
+  $('editReporting').onclick = () => {
+    reporting.editing = !reporting.editing
+    cancelReportDrag()
+    reporting.member = ''
+    reportNotice('')
+    renderReporting()
+    renderMap()
+    if (reporting.editing) $('reportMember').focus({preventScroll:true})
+  }
+  $('reportMember').onchange = e => chooseReport(e.target.value)
+  $('reportParent').onchange = e => {
+    reporting.parent = e.target.value || null
+    reportNotice('')
+    renderReporting()
+  }
+  $('applyReporting').onclick = () => changeReporting('move')
+  $('unassignReporting').onclick = () => changeReporting('unassign')
+  $('initializeReporting').onclick = () => changeReporting('initialize')
   let peekChart = false
   const folded = () => orgPrefs.chartCollapsed && !peekChart
   const ownerInput = $('ownerInput')
 
   function renderOrgControls() {
+    renderReporting()
     const closed = folded(), saving = preferences.has('ownerName')
     $('workspace').classList.toggle('folded',closed)
     $('chartToggle').setAttribute('aria-expanded',String(!closed))
     $('chartToggle').textContent = t(closed ? 'expandChart' : 'collapseChart')
-    $('chartToggle').disabled = !received || preferences.has('chartCollapsed')
+    $('chartToggle').disabled = !received || preferences.has('chartCollapsed') || reporting.saving
     ownerInput.disabled = $('ownerReset').disabled = $('ownerCancel').disabled = saving
     $('ownerSave').disabled = saving || !ownerInput.value.trim() || ownerInput.value.length > 40
     if (org.owner) {

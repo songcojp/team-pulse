@@ -157,24 +157,30 @@ header{flex-wrap:wrap;gap:8px}
 .nodeTask small{font-size:11px;color:var(--s);flex:none}
 .route{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .eventLine{opacity:.69;stroke-width:1.7}
+.eventLine[data-event-type=collaboration]{stroke-dasharray:8 4}
+.eventLine[data-event-type=message]{stroke-dasharray:2 5}
 .burst{color:var(--beam);pointer-events:none}
-.trail,.spark,.ring,.halo{
+.trail,.spark,.ring,.halo,.arrival{
   opacity:0;animation-delay:var(--delay);animation-timing-function:linear;animation-fill-mode:both
 }
 .trail{
-  fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-dasharray:.28 1;
-  animation-name:transmit;animation-duration:1.2s;filter:drop-shadow(0 0 5px currentColor)
+  fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;stroke-dasharray:var(--tail,.24) 1;
+  animation-name:transmit;animation-duration:var(--travel);filter:drop-shadow(0 0 5px currentColor)
 }
+.trail.core{--tail:.075;stroke:#f3ffff;stroke-width:2;filter:none}
 .spark{
   fill:#fff;filter:drop-shadow(0 0 5px currentColor);animation-name:particle;
-  animation-duration:1s;offset-rotate:0deg
+  animation-duration:var(--travel);offset-rotate:0deg
 }
-.ring,.halo{
+.spark.glow{fill:currentColor;filter:drop-shadow(0 0 9px currentColor)}
+.ring,.halo,.arrival{
   transform-box:fill-box;transform-origin:center;stroke:currentColor;fill:none;stroke-width:1.7;
-  animation-name:ripple;animation-duration:.85s;animation-delay:calc(var(--delay) + .91s)
+  animation-name:ripple;animation-duration:.85s;animation-delay:calc(var(--delay) + var(--travel) - 65ms)
 }
+.arrival{animation-name:ignite;stroke-width:2.4;filter:drop-shadow(0 0 5px currentColor);fill:currentColor;fill-opacity:.07}
+.preview .arrival{stroke-dasharray:6 5}
 .halo{stroke:white;animation-name:ignite;filter:drop-shadow(0 0 6px currentColor)}
-@keyframes transmit{0%{stroke-dashoffset:.28;opacity:0}12%,78%{opacity:1}100%{stroke-dashoffset:-1;opacity:0}}
+@keyframes transmit{0%{stroke-dashoffset:var(--tail,.24);opacity:0}12%,82%{opacity:1}100%{stroke-dashoffset:calc(var(--tail,.24) - 1);opacity:0}}
 @keyframes particle{0%{offset-distance:0;opacity:0}10%,91%{opacity:1}100%{offset-distance:100%;opacity:0}}
 @keyframes ripple{0%{transform:scale(.7);opacity:0}15%{opacity:1}100%{transform:scale(2.4);opacity:0}}
 @keyframes ignite{0%,100%{opacity:0}15%{opacity:1}50%{opacity:.7}}
@@ -321,7 +327,8 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
 @media(prefers-reduced-motion:reduce){
   *,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
   .trail{opacity:.9;stroke-dasharray:none}
-  .halo{opacity:.9}
+  .trail.core,.spark{display:none}
+  .halo,.arrival{opacity:.9}
 }
 @media(forced-colors:active){
   .node,.metric,.primary,.orgTeam,.switch input{border:1px solid ButtonText}
@@ -483,6 +490,49 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
 #commandGrid .ccItem{color:var(--message)}
 #commandGrid .ccReport small{display:block}
 #map .orgOwner:after{content:'↗'}
+#chartView{display:flex;gap:2px;max-width:100%;background:#0c1520;border:1px solid var(--line);border-radius:9px;padding:2px}
+#chartView button,#editReporting{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 10px;font-size:12px;min-height:30px;color:var(--sub)}
+#chartView button[aria-pressed=true],#editReporting[aria-pressed=true]{background:#193c40;color:#99ffe5;box-shadow:inset 0 0 0 1px #31675f}
+#editReporting{color:var(--mint);min-height:36px;border:1px solid #31675f}
+#reportEditor{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#101b28;border-top:1px solid #253448}
+#reportEditor select{width:min(220px,100%);flex:1 1 165px}
+#reportStatus{flex:1 0 100%;font-size:12px;color:var(--sub)}
+#reportStatus.success{color:var(--mint)}
+#reportStatus.error{color:var(--waiting)}
+#initializeReporting{max-width:100%}
+#unassignedRoot{display:flex;position:absolute;align-items:center;justify-content:center;gap:9px;border:1px dashed #b48f54;
+  background:#2a251f;color:var(--waiting);border-radius:10px;font-weight:650;font-size:14px;--c:var(--waiting)}
+#map .reportCount{position:absolute;right:8px;top:11px;display:flex;align-items:center;gap:3px;
+  color:var(--c);background:#0b1521;padding:1px 5px;border-radius:5px;font:600 12px/18px Consolas,monospace}
+#map .reportCount+.nodeName{margin-right:40px}
+#map .role{color:var(--c);font-size:12px}
+#viewport.editing .node{cursor:grab}
+#viewport.editing .node:before{content:'';position:absolute;left:3px;top:16px;width:5px;height:14px;
+  background:radial-gradient(circle,#9bb2cb 1px,transparent 1.3px) 0 0/4px 5px}
+#viewport.editing #map .node{padding-left:13px}
+#viewport.editing #map .node.dim{opacity:.85}
+#map .dragSource{outline:2px dashed var(--mint);outline-offset:2px}
+#viewport #map .dropTarget{outline:3px solid var(--mint);outline-offset:3px;box-shadow:0 0 28px #65efd058}
+#viewport #map .dropTarget.invalid{outline-color:var(--blocked);box-shadow:none}
+#dragGuide{position:absolute;pointer-events:none;z-index:3;max-width:90%;padding:6px 10px;border-radius:6px;
+  color:#0a2326;background:var(--mint);box-shadow:0 4px 14px #0006;font-weight:600}
+#dragGuide.invalid{background:var(--blocked)}
+@media(min-width:900px){
+  body.board #viewport.reporting.editing{height:clamp(480px,calc(100vh - 364px),880px)}
+}
+@media(max-width:699px){
+  #chartView{order:3}
+  #chartMode,#editReporting,#directory{order:4}
+  #chartView button{padding:0 8px}
+  #reportEditor{padding:8px 10px}
+}
+@media(max-width:480px){
+  #chartView{width:100%}
+  #chartView button{flex:1;min-height:34px}
+  #reportEditor select{flex-basis:100%}
+  #reportArrow{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;line-height:16px}
+  #reportArrow:before{content:'↓';color:var(--mint)}
+}
 @media(max-width:850px){#commandGrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){
   #commandCenter :is(textarea,input,select){font-size:16px}
@@ -573,15 +623,36 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
       <div class="title">
         <h2 id="graphTitle" data-i18n="graph"></h2>
         <span id="total"></span>
+        <div id="chartView" role="group" data-label="views">
+          <button type="button" data-chart-view="departments" aria-controls="viewport" aria-pressed="true">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
+              <rect x="2" y="2" width="4.5" height="12" rx="1"/><rect x="9.5" y="2" width="4.5" height="12" rx="1"/><path d="M2 6h4.5m3 0H14"/></svg>
+            <span data-i18n="departments"></span></button>
+          <button type="button" data-chart-view="reporting" aria-controls="viewport reportEditor" aria-pressed="false">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
+              <rect x="5.5" y="1" width="5" height="4" rx="1"/><path d="M8 5v3m-5 3V8h10v3"/>
+              <rect x="1" y="11" width="4" height="4" rx="1"/><rect x="11" y="11" width="4" height="4" rx="1"/></svg>
+            <span data-i18n="reporting"></span></button>
+        </div>
         <select id="chartMode" data-label="chartMode" aria-controls="viewport">
           <option value="auto" data-i18n="chartAuto"></option>
           <option value="full" data-i18n="chartFull"></option>
           <option value="compact" data-i18n="chartCompact"></option>
         </select>
+        <button id="editReporting" type="button" aria-controls="reportEditor" aria-pressed="false" hidden></button>
         <button id="directory" class="link end" data-i18n="directory"></button>
         <button type="button" id="chartToggle" class="secondary" aria-expanded="true" aria-controls="viewport graphBar traffic detail"></button>
       </div>
 
+      <div id="reportEditor" hidden>
+        <select id="reportMember" data-label="chooseBot"></select>
+        <span id="reportArrow" aria-hidden="true" data-i18n="reportsTo"></span>
+        <select id="reportParent" data-label="reportsTo"></select>
+        <button id="applyReporting" class="primary" data-i18n="save"></button>
+        <button id="unassignReporting" class="link" data-i18n="unassignReporting"></button>
+        <button id="initializeReporting" class="secondary end"></button>
+        <span id="reportStatus" role="status" aria-live="polite"></span>
+      </div>
       <div id="viewport" tabindex="0" role="region" aria-labelledby="graphTitle" aria-describedby="graphHelp">
         <div id="world">
           <svg id="lines" aria-hidden="true"></svg>
@@ -589,6 +660,7 @@ article,.member{border-bottom:1px solid #222d3d;padding:10px 1px;min-width:0}
           <svg id="effects" aria-hidden="true"></svg>
         </div>
         <div id="graphEmpty" hidden></div>
+        <span id="dragGuide" class="cut" aria-hidden="true" hidden></span>
       </div>
       <p id="graphHelp" class="sr" data-i18n="graphHelp"></p>
       <div id="graphBar">

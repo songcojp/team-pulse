@@ -66,6 +66,16 @@
   },
   "screenshots": [
     {
+      "path": "docs/reporting.png",
+      "alt": "汇报层级视图按直属上级排列 Bot，并显示成员职责",
+      "caption": "切换到汇报层级，查看每位成员的直属上级"
+    },
+    {
+      "path": "docs/reporting-edit.png",
+      "alt": "汇报关系编辑器显示成员、上级选择框和初始化按钮",
+      "caption": "初始化组织图，拖拽或选择成员的上级"
+    },
+    {
       "path": "docs/command.png",
       "alt": "Owner 指挥中心列出工作目标、各项负责人、交付汇报和验收操作",
       "caption": "自动拆分目标，跟进交付并逐项验收"
@@ -84,11 +94,6 @@
       "path": "docs/preview.png",
       "alt": "Bot 详情面板按时间列出与其他成员的协作记录",
       "caption": "查看 Bot 之间的协作记录"
-    },
-    {
-      "path": "docs/collapsed.png",
-      "alt": "收起组织图后，任务列表按两列显示会话和执行状态",
-      "caption": "收起组织架构，集中查看任务"
     }
   ]
 }

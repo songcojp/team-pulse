@@ -4,6 +4,7 @@ import {mkdir} from 'node:fs/promises'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
 import {readFiles,validate} from '../worker/profile.mjs'
+import {reportingAfter,reportingTree} from '../worker/organization.mjs'
 const demo=validate(readFiles('examples/demo'))
 const {teams,planning}=demo
 import {teamFor} from '../worker/data.mjs'
@@ -17,7 +18,17 @@ const bots=roles.map(name=>{
   const agent=['01','02','03','10','11','12','14','23','40'].includes(id)?'antigravity':'codex'
   const model=agent==='codex'?(id==='41'?'gpt-6.2-sol':'gpt-6.3-astra'):
     ['01','02','40'].includes(id)?'gemini-pro-orchestrator-neon':'gemini-pro-orchestrator'
-  const row={id,name,team:teamFor(name,demo.roles),defaultTeam:teamFor(name,demo.roles),specialty:'Sample role',agent,model}
+  const specialties={
+    '00':'Consolidate decisions and brief the owner', '01':'Verify market signals and sources',
+    '02':'Coordinate delivery, dependencies and capacity', '03':'Plan acquisition experiments',
+    '04':'Prepare channel copy and approval packages', '05':'Qualify partnership opportunities',
+    '10':'Deliver Cloudleaf Mobile', '11':'Deliver Driftline Web', '12':'Run media workflows',
+    '13':'Ship document and data tools', '14':'Build and release Pebble Arcade', '15':'Publish studio websites',
+    '20':'Define user journeys', '21':'Implement interaction and motion', '22':'Direct visual style',
+    '23':'Produce illustration assets', '30':'Own product requirements', '31':'Design and balance levels',
+    '40':'Maintain shared infrastructure', '41':'Review compliance evidence'
+  }
+  const row={id,name,team:teamFor(name,demo.roles),defaultTeam:teamFor(name,demo.roles),specialty:specialties[id],agent,model}
   return {...row,presets:id==='10'?[{id:'astra',label:'Astra',agent:'codex',model:'gpt-6.3-astra',effort:'high'}]:[]}
 })
 const tasks=[
@@ -29,7 +40,8 @@ const tasks=[
   ['00','done','Verify briefing sources'],
   ['40','done','Check build environment']
 ].map(([botId,state,title],i)=>({id:'s'+i,botId,state,title,updatedAt:Date.now()-i*90000,project:'Example',agent:bots.find(b=>b.id===botId).agent,pinned:false,canFocus:true}))
-const fixture={at:Date.now(),teams,planning,bots,tasks,events:[],eventsAvailable:true,language:'auto',showCompleted:true,partial:false,error:null}
+const fixture={at:Date.now(),teams,planning,bots,tasks,events:[],eventsAvailable:true,language:'auto',showCompleted:true,partial:false,error:null,
+  organization:reportingTree(bots,demo.roles),chartView:'departments'}
 const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})
 await mkdir('artifacts',{recursive:true})
 try {
@@ -466,6 +478,101 @@ try {
   await page.waitForSelector('#graphEmpty')
   assert.deepEqual(errors,[])
   console.log('OK',width,'command center, chat, items, workers, composer, records, owner, collapse, graph, localization, filters, events, history, switch, focus, pin, teams, recovery, escaping')
+  await page.close()
+ }
+ if(!record) for(const width of [1440,400,320]){
+  const page=await browser.newPage({locale:width===1440?'en-US':'zh-CN',viewport:{width,height:900},
+    reducedMotion:width===320?'reduce':'no-preference'})
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push('Network request')})
+  let prefs={}, rejectNext=false
+  const useDemo=width===1440
+  const reportingRoles=useDemo?demo.roles:[]
+  const board={...fixture,organization:undefined,chartView:'departments',events:[]}
+  await page.exposeFunction('organizationHost',(name,input)=>{
+    const organization=reportingTree(board.bots,reportingRoles,prefs.reporting)
+    if(name==='board.read') return {...board,organization,chartView:prefs.chartView||board.chartView}
+    if(name==='board.settings') {prefs={...prefs,...input};return true}
+    if(name==='board.organization') {
+      if(rejectNext) {rejectNext=false;throw Error('Write failed')}
+      prefs.reporting=reportingAfter(input,organization,board.bots,prefs.reporting)
+      return true
+    }
+    if(name==='board.events') return {events:board.events,eventsAvailable:true}
+    throw Error('Unexpected request '+name)
+  })
+  await page.addInitScript(()=>{
+    window.orca={document:{get:async()=>({})},plugin:{on(){},request:(name,input)=>window.organizationHost(name,input)}}
+  })
+  await page.goto(pathToFileURL(resolve(width===1440?'panel/board.html':'panel/index.html')).href)
+  const click=selector=>page.locator(selector).click()
+  const edge=(from,to)=>page.locator(`#lines .route:not(.eventLine)[data-from="${from}"][data-to="${to}"]`)
+  const waitEdge=(from,to)=>edge(from,to).waitFor({state:'attached'})
+  const bot=id=>page.locator(`#map [data-bot="${id}"]`)
+  const select=(selector,value)=>page.locator(selector).selectOption(value)
+  await page.locator('.orgTeam').first().waitFor()
+  await click('[data-chart-view="reporting"]')
+  await page.locator('#viewport.reporting').waitFor()
+  if(useDemo){
+    await waitEdge('owner','00')
+    await waitEdge('owner','02')
+    await waitEdge('02','10')
+    await waitEdge('00','01')
+    await waitEdge('unassigned','41')
+    assert.match(await bot('00').textContent(),/brief the owner/)
+    assert.match(await bot('02').textContent(),/dependencies and capacity/)
+    await page.screenshot({path:'artifacts/reporting.png'})
+    await bot('10').click()
+    await page.locator('#detailName').waitFor()
+    await click('#closeDetail')
+    const flow=[['02','10','dispatch'],['10','21','collaboration'],['21','31','message']]
+    board.events=flow.map(([from,to,type],i)=>({id:'r'+i,from,to,type,at:Date.now()}))
+    await page.evaluate(()=>window.pulse.refresh())
+    const spark=page.locator('#effects .event .spark').first()
+    await spark.waitFor({state:'attached'})
+    const position=()=>spark.evaluate(el=>getComputedStyle(el).offsetDistance)
+    const start=await position()
+    await page.waitForFunction(start=>getComputedStyle(document.querySelector('#effects .event .spark')).offsetDistance!==start,start)
+    assert.equal(await page.locator('#eventList .eventRow').count(),3)
+    board.events=[]
+    await page.evaluate(()=>window.pulse.refresh())
+  }else await waitEdge('unassigned','10')
+
+  await click('#editReporting')
+  if(useDemo){
+    await select('#reportMember','10')
+    await select('#reportParent','00')
+    await page.screenshot({path:'artifacts/reporting-edit.png'})
+  }
+  await click('#initializeReporting')
+  await waitEdge('owner',useDemo?'41':'10')
+  if(useDemo) await waitEdge('02','10')
+  await select('#reportMember','10')
+  assert.ok(!await page.locator('#reportParent option[value="10"]').count() ||
+    await page.locator('#reportParent option[value="10"]').isDisabled())
+  if(useDemo){
+    assert.ok(!await page.locator('#reportParent option[value="20"]').count() ||
+      await page.locator('#reportParent option[value="20"]').isDisabled())
+    await select('#reportParent','00')
+    rejectNext=true
+    await click('#applyReporting')
+    await waitEdge('02','10')
+    await page.locator('#reportStatus.error').waitFor()
+    await bot('10').dragTo(bot('00'))
+  }else{
+    await select('#reportParent','00')
+    await click('#applyReporting')
+  }
+  await waitEdge('00','10')
+  await page.reload()
+  await waitEdge('00','10')
+  await click('[data-chart-view="departments"]')
+  await waitEdge('owner','team:eng')
+  assert.equal(board.bots.find(b=>b.id==='10').team,'eng')
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  assert.deepEqual(errors,[])
+  console.log('OK',width,'reporting view, initialization, reparent, persistence and department membership')
   await page.close()
  }
 }finally{ await browser.close() }

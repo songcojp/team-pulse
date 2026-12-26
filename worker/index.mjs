@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { promisify } from 'node:util'
 import {loadProfile} from './profile.mjs'
+import {reportingAfter,reportingTree} from './organization.mjs'
 import { botRows,mapAgents,preferencesAfter,local,settings,historyRows } from './data.mjs'
 
 import {fileURLToPath} from 'node:url'
@@ -135,7 +136,8 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     catch {flags.partial=true}
     targets=next
     last={at,teams:config.teams,planning:config.planning,profile:config.state,bots,tasks:work,missions,error:null,...flags,language,
-      ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,
+      ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,chartView:prefs.chartView||'departments',
+      organization:reportingTree(bots,config.roles,prefs.reporting),
       showCompleted:prefs.showCompleted??true,...activity()}
     return last
   }
@@ -151,6 +153,18 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   }
   orca.panels.handle('board.read',()=>serial(snapshot))
   orca.panels.handle('board.events',activity)
+  orca.panels.handle('board.organization',input=>serial(async()=>{
+    const roster=await read('bot','list')
+    if(!Array.isArray(roster.bots) || roster.truncated) throw Error('Roster unavailable')
+    const config=profile()
+    const prefs=await orca.storage.get(KEY)||{}
+    const bots=botRows(roster.bots,prefs,config)
+    const tree=reportingTree(bots,config.roles,prefs.reporting)
+    const reporting=reportingAfter(input,tree,bots,prefs.reporting)
+    await orca.storage.set(KEY,{...prefs,reporting})
+    orca.panels.post('board.changed',{})
+    return true
+  }))
   orca.panels.handle('board.open',async()=>{
     const marker=fileURLToPath(new URL('../Team.teampulse',import.meta.url))
     await read('plugin','open','local.pulse','--editor',marker)

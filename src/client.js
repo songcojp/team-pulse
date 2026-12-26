@@ -1,6 +1,7 @@
 import * as i18n from './i18n.js'
 import {suggest} from './planner.js'
 import {commandUI} from './command-ui.js'
+import {reportLayout} from './reporting.js'
 import { animate, stagger } from 'motion'
 window.Motion={animate,stagger}
 const watchers=new Set()
@@ -42,7 +43,7 @@ function readyEditor(){
 }
 if(isBoard) setTimeout(readyEditor,3200)
 window.pulse={
-  isBoard,suggest,commandUI,i18n,
+  isBoard,suggest,commandUI,i18n,reportLayout,
   chat:(id,chatId='')=>request('chat',{id,chatId}),
   async mission(input){
     if(await request('mission',input)!==true)throw Error('Unconfirmed update')
@@ -58,6 +59,11 @@ window.pulse={
   },
   history:id=>request('history',{id}),
   async settings(input){await request('settings',input);await refresh()},
+  async organization(input){
+    try {
+      if(await request('organization',input)!==true) throw Error('Unconfirmed organization update')
+    } finally { await refresh() }
+  },
   async bind(id,preset,expectedModel){
     try {await request('bind',{id,preset,expectedModel})}
     finally {await refresh()}

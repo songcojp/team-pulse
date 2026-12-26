@@ -66,6 +66,32 @@ test('local overrides survive worker recreation, reset and do not mutate input',
   assert.equal(after.bots.find(b=>b.id==='A').team,'design')
   assert.equal(after.tasks[0].pinned,false)
 })
+test('reporting edits are serialized, reject stale revisions and cycles, and survive worker recreation',async()=>{
+  const s=setup()
+  let {organization}=await s.run('read')
+  assert.deepEqual(organization.parents,{})
+  await s.run('organization',{op:'initialize',revision:organization.revision})
+  ;({organization}=await s.run('read'))
+  assert.deepEqual(organization.parents,{A:null,B:null})
+  const outcomes=await Promise.allSettled([
+    s.run('organization',{op:'move',revision:organization.revision,id:'A',parent:'B'}),
+    s.run('organization',{op:'move',revision:organization.revision,id:'B',parent:'A'})
+  ])
+  assert.deepEqual(outcomes.map(x=>x.status),['fulfilled','rejected'])
+  s.reset()
+  ;({organization}=await s.run('read'))
+  assert.deepEqual(organization.parents,{A:'B',B:null})
+  for(const [id,parent] of [['B','A'],['A','A'],['A','missing'],['missing',null]]) {
+    await assert.rejects(s.run('organization',{op:'move',revision:organization.revision,id,parent}))
+  }
+  await s.run('organization',{op:'unassign',revision:organization.revision,id:'B'})
+  await s.run('settings',{chartView:'reporting'})
+  const board=await s.run('read')
+  assert.deepEqual(board.organization.parents,{A:'B'})
+  assert.equal(board.chartView,'reporting')
+  assert.equal(board.bots.find(b=>b.id==='A').team,'design')
+  await assert.rejects(s.run('settings',{chartView:'invalid'}))
+})
 test('only known tasks can open a workspace and stale snapshots are marked',async()=>{
   const s=setup()
   const snapshot=await s.run('read')

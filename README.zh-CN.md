@@ -4,9 +4,26 @@
 
 Team Pulse 是适用于 [Orca Desktop](https://github.com/stablyai/orca) 的独立插件。你可以在同一块看板上查看 Bot 分工、跟踪独立工作区里的子任务、分派目标和验收成果。
 
-![指挥中心中的任务分工和验收进度](docs/command.png)
+![按部门展示 Bot 的 Team Pulse 组织架构图](docs/organization.png)
 
 图中项目、Bot、任务与协作内容均为演示数据。运行时会读取本机的实际名录。
+
+## 主要功能
+
+- **部门与汇报双视图**　按部门查看职能分工，切换到汇报层级查看成员的直属上级。点击 Bot 可查看职责、状态和当前工作。
+- **可视化初始化和调整上级**　直接使用本机 Bot 名录，把待分配成员挂到负责人下，再将 Bot 拖到直属上级。也可以用下拉框选择成员和上级。
+- **动态事件流光**　按颜色区分派工、协作和消息，沿图中路径显示事件方向。支持手动预览，系统启用减少动态效果时显示静态连线。
+- **目标派发与汇报验收**　拆分目标、设置依赖、跟踪事项和子任务，逐项验收报告或退回修订。
+
+| 汇报层级 | 编辑汇报关系 |
+| --- | --- |
+| ![按直属上级排列 Bot 并显示职责](docs/reporting.png) | ![汇报图编辑模式及成员、上级选择框](docs/reporting-edit.png) |
+| **动态事件流** | **指挥中心** |
+| ![派工、协作和消息的流光路径](docs/flow.png) | ![目标分工和验收进度](docs/command.png) |
+| **任务派发** | **协作记录** |
+| ![给 Bot 派工的表单](docs/assign.png) | ![指定 Bot 的协作记录](docs/preview.png) |
+
+[查看折叠后的任务列表](docs/collapsed.png)
 
 ## 安装
 
@@ -26,7 +43,7 @@ orca plugin install . --json
 
 ## 日常使用
 
-- **查看团队**　点击部门或 Bot 查看成员详情。拖动平移、滚轮或双指缩放、Home 恢复全景。收起组织架构后，任务列表获得更大的空间。
+- **查看团队**　在图表顶部切换「按部门」和「按汇报层级」。拖动背景平移，滚轮或双指缩放，按 Home 恢复全景。可收起组织图，扩大任务列表空间。
 - **打开对话**　成员详情直达主会话，历史记录跳到指定对话。发送消息沿用主会话，派工创建新会话。两种发送都可能启动真实的 Agent 工作。
 - **跟踪进度**　会话、事项和子任务分开记录。即使主会话空闲，独立工作区的子任务仍可显示为进行中。未结事项持续显示，已结束的事项和子任务保留近 24 小时。
 - **拆分目标**　点击顶层负责人或「指挥中心」，每行输入一个目标。自动拆分在本机匹配岗位，预览不会投递。每次最多 12 项，可调整负责人、优先级、截止日期和依赖关系。确认派发后，互不依赖的任务依次发送，可以并行执行。
@@ -37,17 +54,11 @@ orca plugin install . --json
 
 退回重做会保留原报告，另开会话发送修订要求。验收通过后，满足条件的后续任务自动发出，并附前序汇报摘要。全部步骤验收后归档。进度按已验收步骤的比例计算。
 
-| 组织架构 · English | 事件流 · 日本語 |
-| --- | --- |
-| ![组织架构全景](docs/organization.png) | ![派工、协作和消息的方向](docs/flow.png) |
-| **派工 · English** | **协作记录 · Español** |
-| ![派工表单](docs/assign.png) | ![Bot 协作记录](docs/preview.png) |
-
-[查看法语版折叠任务列表](docs/collapsed.png)
-
 ## 团队配置与语言
 
 首次使用时，本机 Bot 会自动出现在「未分组」，无需编号。派工建议可匹配 Bot 名称和专长，未匹配的步骤需手动指定。可选模型来自本地已观察到的绑定，确认切换前请核实模型权限。
+
+在「按汇报层级」中点击「编辑汇报关系」，可将待分配的 Bot 直接挂到负责人下，保留已有汇报关系。将成员拖到新的上级，或用下拉框选择并保存。汇报编辑和视图选择保存在本机插件里，部门归属独立维护。
 
 **可选团队配置** · 在解压目录或源码目录使用 Node.js 24。请将配置保存在插件和公开仓库之外。[虚构团队示例](examples/demo)不会自动启用。
 
@@ -59,10 +70,10 @@ node scripts/profile.mjs link "$env:APPDATA\MyTeam"
 node scripts/profile.mjs status
 ```
 
-- `organization.json` 将固定岗位 ID 映射到 Bot 完整名称和部门。部门可用 `parent` 指定上级，名称支持字符串或含英文回退的多语言对象。未匹配成员保留在未分组，手动调组只影响本地看板。
+- `organization.json` 将固定岗位 ID 映射到 Bot 完整名称和部门。部门可用 `parent` 指定上级，名称支持字符串或含英文回退的多语言对象。岗位可用 `reportsTo` 指定直属上级的岗位 ID，填 `null` 表示直接向 Owner 汇报，省略则待分配。看板编辑以本机配置为准。
 - `projects.json` 按顺序匹配项目、业务和专长关键词，对应 `project`、`service` 和 `specialty`。可指定兜底协调人 `coordinator`、最终汇报人 `reporter` 和改版的两位前置负责人 `redesign`。任务开头可用岗位 ID 加冒号直接指定。
 - `routing.json` 定义模型和各岗位可选项。示例为 `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`。请替换成本机可用值，`effort` 可省略。未授权或空列表会禁用切换。
-- `preferences.json` 提供 `ownerName`、`language`、`showCompleted` 和 `chartCollapsed` 的默认值。已有本地偏好优先。
+- `preferences.json` 提供 `ownerName`、`language`、`showCompleted`、`chartCollapsed` 和 `chartView`（`departments` 或 `reporting`）的默认值。已有本地偏好优先。
 
 刷新看板即可读取更新。关联文件损坏或缺失时看板提示异常并禁用切换。Windows 的关联记录位于 `%APPDATA%\Team Pulse\source.json`。用 `node scripts/profile.mjs export <新目录>` 导出四份文件，`import <目录>` 导入独立副本，`unlink` 恢复通用默认行为并解除配置限制。导出文件可能含团队隐私。对话、目标和个人偏好留在 Orca。
 

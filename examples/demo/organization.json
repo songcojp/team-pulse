@@ -76,97 +76,116 @@
     {
       "id": "00",
       "name": "00 Briefing Desk",
-      "team": "ops"
+      "team": "ops",
+      "reportsTo": null
     },
     {
       "id": "01",
       "name": "01 Market Research",
-      "team": "ops"
+      "team": "ops",
+      "reportsTo": "00"
     },
     {
       "id": "02",
       "name": "02 Portfolio Desk",
-      "team": "ops"
+      "team": "ops",
+      "reportsTo": null
     },
     {
       "id": "03",
       "name": "03 Growth Desk",
-      "team": "ops"
+      "team": "ops",
+      "reportsTo": "00"
     },
     {
       "id": "04",
       "name": "04 Channel Editor",
-      "team": "ops"
+      "team": "ops",
+      "reportsTo": "03"
     },
     {
       "id": "05",
       "name": "05 Partnerships",
-      "team": "ops"
+      "team": "ops",
+      "reportsTo": "03"
     },
     {
       "id": "10",
       "name": "10 Cloudleaf Mobile",
-      "team": "eng"
+      "team": "eng",
+      "reportsTo": "02"
     },
     {
       "id": "11",
       "name": "11 Driftline Web",
-      "team": "eng"
+      "team": "eng",
+      "reportsTo": "02"
     },
     {
       "id": "12",
       "name": "12 Lantern Media",
-      "team": "eng"
+      "team": "eng",
+      "reportsTo": "11"
     },
     {
       "id": "13",
       "name": "13 Paperkite Tools",
-      "team": "eng"
+      "team": "eng",
+      "reportsTo": "11"
     },
     {
       "id": "14",
       "name": "14 Pebble Arcade",
-      "team": "eng"
+      "team": "eng",
+      "reportsTo": "02"
     },
     {
       "id": "15",
       "name": "15 Web Studio",
-      "team": "eng"
+      "team": "eng",
+      "reportsTo": "11"
     },
     {
       "id": "20",
       "name": "20 Journey Design",
-      "team": "design"
+      "team": "design",
+      "reportsTo": "10"
     },
     {
       "id": "21",
       "name": "21 Interface Design",
-      "team": "design"
+      "team": "design",
+      "reportsTo": "20"
     },
     {
       "id": "22",
       "name": "22 Art Direction",
-      "team": "design"
+      "team": "design",
+      "reportsTo": "14"
     },
     {
       "id": "23",
       "name": "23 Illustration",
-      "team": "design"
+      "team": "design",
+      "reportsTo": "22"
     },
     {
       "id": "30",
       "name": "30 Product Planning",
-      "team": "product"
+      "team": "product",
+      "reportsTo": "10"
     },
     {
       "id": "31",
       "name": "31 Level Design",
-      "team": "product"
+      "team": "product",
+      "reportsTo": "14"
     },
     {
       "id": "40",
       "name": "40 Infrastructure",
-      "team": "platform"
+      "team": "platform",
+      "reportsTo": "02"
     },
     {
       "id": "41",

@@ -49,11 +49,20 @@ export function validate(profile){
   check(sorted.length===teams.length,'team parent or cycle')
   const names=new Map()
   for(const role of roles){
-    shape(role,['id','name','team'])
+    shape(role,['id','name','team','reportsTo'])
     check(validId(role.id) && !names.has(role.id) && label(role.name) && ids.has(role.team),'role')
     names.set(role.id,role.name)
   }
   check(unique([...names.values()]),'duplicate bot name')
+  const reporting=new Map(roles.map(role=>[role.id,role.reportsTo]))
+  for(const [id,parent] of reporting) {
+    check(parent===undefined || parent===null || reporting.has(parent),'reporting manager')
+    const visited=new Set([id])
+    for(let manager=parent; manager!=null; manager=reporting.get(manager)) {
+      check(!visited.has(manager),'reporting cycle')
+      visited.add(manager)
+    }
+  }
   const {rules,reporter,coordinator,redesign}=projects
   check(list(rules),'rules')
   for(const rule of rules){

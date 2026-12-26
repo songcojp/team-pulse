@@ -6,6 +6,7 @@ import {execFileSync} from 'node:child_process'
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {loadProfile,source,readFiles,validate,fallback} from '../worker/profile.mjs'
 import activate from '../worker/index.mjs'
+import {reportingAfter,reportingTree} from '../worker/organization.mjs'
 import {bind,presets} from '../worker/routes.mjs'
 import {suggest} from '../src/planner.js'
 
@@ -55,6 +56,8 @@ test('clean install, external profile reload and safe fallback use the same runn
 test('profile validation rejects cycles, untrusted settings, invalid model options and dangling references',()=>{
   for(const change of [
     p=>p.organization.teams[1].parent='words',p=>p.organization.roles[1].name='Quill',
+    p=>p.organization.roles[0].reportsTo='missing',p=>p.organization.roles[0].reportsTo='copy',
+    p=>{p.organization.roles[0].reportsTo='lead';p.organization.roles[1].reportsTo='copy'},
     p=>p.projects.reporter='missing',p=>p.routing.allow.copy=['missing'],
     p=>p.routing.models[0].model='--help',p=>p.projects.rules[0].role='missing',
     p=>p.preferences.pins=[],p=>p.routing.version=2,p=>p.projects.coordinator='constructor'
@@ -63,6 +66,19 @@ test('profile validation rejects cycles, untrusted settings, invalid model optio
     change(data)
     assert.throws(()=>validate(data))
   }
+})
+test('profile relationships resolve exact unique names and local edits take precedence',()=>{
+  const p=config()
+  p.organization.roles[0].reportsTo='lead'
+  p.organization.roles[1].reportsTo=null
+  const {roles}=validate(p)
+  const tree=reportingTree(roster,roles)
+  assert.deepEqual(tree.parents,{'1':'2','2':null})
+  assert.deepEqual(reportingTree(roster.slice(0,1),roles).parents,{})
+  assert.deepEqual(reportingTree([...roster,{...roster[1],id:'3'}],roles).parents,{})
+  assert.deepEqual(reportingAfter({op:'initialize',revision:tree.revision},tree,roster),{})
+  assert.deepEqual(reportingTree(roster,roles,{'2':'1'}).parents,{'2':'1'})
+  assert.deepEqual(reportingTree(roster,roles,{'1':false}).parents,{'2':null})
 })
 test('revalidate an edited allowlist and changed model at the point of switching',async()=>{
   const snapshot=await board(()=>validate(config()))()
