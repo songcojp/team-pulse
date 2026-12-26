@@ -85,7 +85,7 @@ async function verifyBotMotion(page,expected=['10','21','31']){
   assert.deepEqual(result.moving,result.reduce?[]:expected.map(id=>[id,'botOrbit','botSweep']))
 }
 
-// Exercise the real background poll with no workspace event, traffic or manual refresh.
+// Check opening, task updates and manual roster refresh independently.
 async function verifyRosterChanges(browser,width){
   const full=width===1440
   const page=await browser.newPage({viewport:{width,height:900},locale:'zh-CN'})
@@ -94,12 +94,20 @@ async function verifyRosterChanges(browser,width){
   page.setDefaultTimeout(5500)
   await page.addInitScript(board=>{
     window.board=board
-    window.polls=window.reads=0
-    window.orca={document:{get:async()=>({})},plugin:{on(){},request:async(name,p)=>{
-      if(name==='board.read'){window.reads++;return structuredClone(board)}
+    window.polls=window.reads=window.updates=0
+    let roster
+    window.orca={document:{get:async()=>({})},plugin:{on:(_,fn)=>{window.changed=fn},request:async(name,p)=>{
+      if(name==='board.read'){
+        if(p.reuseRoster)window.updates++
+        else {
+          window.reads++
+          roster=structuredClone({bots:board.bots,organization:board.organization})
+        }
+        return structuredClone({...board,...roster})
+      }
       if(name==='board.events'){
         window.polls++
-        return {events:[],eventsAvailable:true,rosterVersion:board.rosterVersion}
+        return {events:[],eventsAvailable:true}
       }
       if(name==='board.settings'){Object.assign(board,p);return true}
       throw Error(name)
@@ -113,9 +121,9 @@ async function verifyRosterChanges(browser,width){
         board.bots.push({id,name:'New '+id,presets:[]})
         board.organization.members[id]={team:'other'}
       }
-      board.organization.revision=board.rosterVersion=String(Number(board.rosterVersion)+1)
+      board.organization.revision+='!'
     }
-  },{...fixture,rosterVersion:'1'})
+  },fixture)
   await page.goto(pathToFileURL(resolve(full?'panel/board.html':'panel/index.html')).href)
   await page.waitForSelector('#map .node')
   const zoomIn=async()=>{for(let i=0;i<4;i++)await page.click('#zoomIn')}
@@ -131,16 +139,18 @@ async function verifyRosterChanges(browser,width){
   },{id,full})
   await zoomIn()
   const manual=await transform()
-  await page.waitForFunction(()=>window.polls>0)
-  assert.equal(await page.evaluate(()=>window.reads),1)
   await page.evaluate(()=>{
     board.bots.reverse()
     board.tasks[0].state='done'
-    return pulse.refresh()
+    replaceBot(null,'extra')
+    window.changed()
   })
+  await page.waitForFunction(()=>window.polls>0 && window.updates>0)
+  assert.equal(await page.evaluate(()=>window.reads),1)
+  assert.equal(await page.locator('#map .node').count(),20)
   assert.equal(await transform(),manual)
   await page.click('#preview')
-  await page.evaluate(()=>replaceBot(null,'extra'))
+  await page.click('#refresh')
   await checkVisible('extra')
   assert.equal(await page.locator('#map .node').count(),21)
   assert.notEqual(await transform(),manual)
@@ -148,6 +158,7 @@ async function verifyRosterChanges(browser,width){
   await page.locator('#map [data-bot="extra"]').press('Enter')
   await page.waitForSelector('#detail')
   await page.evaluate(()=>replaceBot('extra','replacement'))
+  await page.click('#refresh')
   await checkVisible('replacement')
   assert.equal(await page.locator('#map .node').count(),21)
   assert.equal(await page.locator('[data-bot="extra"],#lines [data-to="extra"]').count(),0)
@@ -155,6 +166,7 @@ async function verifyRosterChanges(browser,width){
   await page.click('#fit')
   await zoomIn()
   await page.evaluate(()=>replaceBot('replacement',null))
+  await page.click('#refresh')
   await page.waitForSelector('#map [data-bot="replacement"]',{state:'detached'})
   if(full)await checkVisible('00')
   else await page.waitForFunction(()=>{
@@ -166,13 +178,15 @@ async function verifyRosterChanges(browser,width){
   assert.equal(await page.locator('#chartMode').inputValue(),full?'full':'auto')
   await page.click('#chartToggle')
   await page.waitForSelector('#workspace.folded')
-  await page.evaluate(()=>{replaceBot(null,'folded');return pulse.refresh()})
+  await page.evaluate(()=>replaceBot(null,'folded'))
+  await page.click('#refresh')
+  await page.waitForFunction(()=>window.reads===5)
   assert.ok(await page.locator('#viewport').isHidden())
   await page.click('#chartToggle')
   await checkVisible('folded')
   assert.deepEqual(errors,[])
   await page.close()
-  console.log('OK',width,'automatic roster detection, zoom, replacement, removal and folded chart')
+  console.log('OK',width,'opening and manual roster checks, zoom, replacement, removal and folded chart')
 }
 
 const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})

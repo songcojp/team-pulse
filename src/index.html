@@ -67,6 +67,8 @@ header{flex-wrap:wrap;gap:8px}
 #appearance svg{position:absolute;left:9px;color:var(--mint);pointer-events:none}
 #theme,#language{font-size:12px;max-width:142px}
 #theme{padding-left:31px}
+#refresh{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 9px;font-size:12px}
+#refresh svg{color:var(--mint);flex:none}
 #refresh[aria-busy=true] svg{animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .warn{padding:8px 11px;border:1px solid var(--caution-border,#604b2a);background:var(--caution-bg,#2a231b);color:var(--caution-text,#ffda93);border-radius:9px;justify-content:space-between;margin-top:12px}
@@ -320,7 +322,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   #appearance{width:100%;gap:6px}
   #appearance label,#appearance #language{flex:1;max-width:none}
   #theme{width:100%;max-width:none}
-  #openBoard{width:100%;margin-top:4px;min-height:37px}
+  #refresh,#openBoard{order:1;flex:1 1 120px;min-height:37px;padding:0 6px;font-size:12px;white-space:normal}
   #stats{gap:4px;margin:12px 0 9px}
   .metric{display:grid;gap:1px;padding:7px 8px}
   .num{font-size:22px}
@@ -346,7 +348,6 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 @media(max-width:399px){
   header{gap:4px}
   #sync{font-size:10px}
-  #refresh{width:29px}
   .metric{padding:6px 4px}
   .metric .state{font-size:11px}
   .metric .state:before{margin-right:4px;width:5px;height:5px}
@@ -632,8 +633,9 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   </div>
   <button id="commandToggle" class="primary" aria-controls="commandCenter" aria-expanded="false"></button>
   <span id="sync" class="end mono" role="status"></span>
-  <button id="refresh" class="icon" data-label="refresh">
+  <button id="refresh" class="secondary" data-label="refreshBoard">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M21 10A9 9 0 0 0 4 8m-1 6a9 9 0 0 0 17 2"/></svg>
+    <span data-i18n="refreshBots"></span>
   </button>
   <div id="appearance">
     <label>

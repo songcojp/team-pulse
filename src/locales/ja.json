@@ -49,6 +49,8 @@
   "chartFull": "全体表示",
   "chartCompact": "コンパクト",
   "refresh": "更新",
+  "refreshBots": "Bot 一覧を更新",
+  "refreshBoard": "Bot 一覧を更新し、ダッシュボードにも反映",
   "retry": "再試行",
   "theme": "テーマ",
   "theme_classic": "クラシック",

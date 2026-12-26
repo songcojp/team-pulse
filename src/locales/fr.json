@@ -49,6 +49,8 @@
   "chartFull": "Vue complète",
   "chartCompact": "Vue compacte",
   "refresh": "Actualiser",
+  "refreshBots": "Actualiser les Bots",
+  "refreshBoard": "Actualiser les Bots et les données du tableau",
   "retry": "Réessayer",
   "theme": "Thème",
   "theme_classic": "Classique",

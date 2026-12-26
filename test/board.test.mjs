@@ -194,23 +194,26 @@ test('one revision protects paired edits, including legacy overrides and tempora
   assert.deepEqual((await s.run('read')).organization.members.A,{team:'ops'})
 })
 
-test('roster checks are independent of traffic, validate full reads and preserve missing overrides',async()=>{
+test('task and traffic updates reuse the last good roster until a manual read, including an empty roster',async()=>{
   const handlers={},store={reporting:{A:'B'},moves:{B:'eng'}}
   const host={panels:{handle:(key,fn)=>handlers[key]=fn,post(){}},events:{on(){}},
     host:{call:async()=>({workspaces:[]})},storage:{get:async()=>store}}
-  let listing={bots},version='old',reads=0
-  const meta={bindings:roster=>roster,events(){throw Error('offline')},
-    rosterVersion(){if(!version)throw Error('profile unavailable');return version}}
+  let listing={bots},reads=0,bindings=0,agentReads=0
+  const meta={bindings:roster=>{bindings++;return roster},events(){throw Error('offline')}}
   activate(host,async cmd=>{
     if(cmd==='bot'){reads++;return listing}
+    agentReads++
     return {agents:[]}
   },meta,()=>demo)
   const read=handlers['board.read'],poll=handlers['board.events']
+  const background=()=>read({reuseRoster:true})
   const first=await read()
-  assert.equal(first.rosterVersion,'old')
-  version='new'
-  assert.deepEqual(await poll(),{rosterVersion:'new',eventsAvailable:false,events:[]})
-  assert.equal(reads,1)
+  listing={bots:[]}
+  for(let i=0;i<3;i++){
+    assert.deepEqual(await poll(),{eventsAvailable:false,events:[]})
+    assert.deepEqual((await background()).organization,first.organization)
+  }
+  assert.deepEqual({reads,bindings,agentReads},{reads:1,bindings:1,agentReads:4})
   for(listing of [{bots:[],truncated:true},{bots:[bots[0],bots[0]]},{bots:[{id:'A'}]},{}]){
     const stale=await read()
     assert.equal(stale.error,'unavailable')
@@ -220,16 +223,16 @@ test('roster checks are independent of traffic, validate full reads and preserve
   listing={bots:[bots[0]],unreachable:['remote']}
   const removed=await read()
   assert.equal(removed.error,null)
-  assert.equal(removed.rosterVersion,'new')
   assert.equal(removed.partial,true)
   assert.deepEqual(removed.organization.members,{A:{team:'design'}})
   assert.deepEqual(store,{reporting:{A:'B'},moves:{B:'eng'}})
   listing={bots:[]}
   assert.deepEqual((await read()).organization.members,{})
-  version=null
   listing={bots}
-  assert.equal((await poll()).rosterVersion,null)
+  const before=reads
+  assert.deepEqual((await background()).organization.members,{})
+  assert.equal(reads,before)
   const recovered=await read()
   assert.deepEqual(recovered.organization,first.organization)
-  assert.equal(recovered.rosterVersion,null)
+  assert.equal(reads,before+1)
 })

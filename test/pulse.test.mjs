@@ -46,29 +46,6 @@ test('only real directional pairs, no accidental self, unassigned or ambiguous l
   assert.ok(!JSON.stringify(events).includes('secret'))
   assert.deepEqual(correlate([...bots,a],rows,[msg]),[])
 })
-test('local roster signal detects additions, removals, same-size replacements and renames only',t=>{
-  const root=mkdtempSync(join(tmpdir(),'pulse-roster-'))
-  t.after(()=>rmSync(root,{recursive:true,force:true}))
-  mkdirSync(join(root,'profiles/local-default'),{recursive:true})
-  const db=new DatabaseSync(join(root,'profiles/local-default/profile-state.db'))
-  try {
-    db.exec("CREATE TABLE profile_state_documents(domain,payload); INSERT INTO profile_state_documents VALUES ('bots','[]')")
-    const set=db.prepare("UPDATE profile_state_documents SET payload=?")
-    const metadata=localMetadata(root)
-    const version=(...members)=>{
-      set.run(JSON.stringify(members.map(b=>({hostId:'local',...b}))))
-      return metadata.rosterVersion()
-    }
-    const empty=version(),first=version(a),pair=version(a,b)
-    assert.notEqual(empty,first)
-    assert.notEqual(first,pair)
-    assert.equal(version(b,{...a,paused:true,model:'new'},{...b,id:'remote',hostId:'ssh:x'}),pair)
-    assert.notEqual(version(a,{...b,id:'other'}),pair)
-    assert.notEqual(version({...a,name:'Renamed'},b),pair)
-    assert.equal(version(a),first)
-    assert.equal(version(),empty)
-  } finally {db.close()}
-})
 test('SQLite bridge scopes to known local identities and one minute, tolerates missing message body',t=>{
   const root=mkdtempSync(join(tmpdir(),'pulse-'))
   t.after(()=>rmSync(root,{recursive:true,force:true}))

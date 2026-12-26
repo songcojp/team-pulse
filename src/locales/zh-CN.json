@@ -49,6 +49,8 @@
   "chartFull": "完整架构",
   "chartCompact": "紧凑视图",
   "refresh": "刷新",
+  "refreshBots": "刷新 Bot 名单",
+  "refreshBoard": "刷新 Bot 名单和看板数据",
   "retry": "重试",
   "theme": "主题",
   "theme_classic": "经典深蓝",

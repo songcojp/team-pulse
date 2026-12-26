@@ -49,6 +49,8 @@
   "chartFull": "Full chart",
   "chartCompact": "Compact",
   "refresh": "Refresh",
+  "refreshBots": "Refresh Bots",
+  "refreshBoard": "Refresh Bots and dashboard data",
   "retry": "Retry",
   "theme": "Theme",
   "theme_classic": "Classic",

@@ -6,26 +6,32 @@ import {reportLayout} from './reporting.js'
 import { animate, stagger } from 'motion'
 window.Motion={animate,stagger}
 const watchers=new Set()
-let latest,running,queued=false,timer
+let latest,running,queued=false,rosterPending=false,timer
 const request=(action,data={})=>window.orca.plugin.request('board.'+action,data)
 function notify(value) {
   latest=value
   for(const callback of watchers) callback(value)
   readyEditor()
 }
-async function update(){
+async function update(reloadRoster){
   let snapshot
-  try { snapshot=await request('read') }
+  try { snapshot=await request('read',{reuseRoster:!reloadRoster}) }
   catch { snapshot={...latest,at:latest?.at||0,teams:latest?.teams||[],bots:latest?.bots||[],
     tasks:(latest?.tasks||[]).map(t=>({...t,canFocus:false})),error:'offline',events:[],eventsAvailable:false,partial:true} }
   notify(snapshot)
 }
-function refresh() {
+function refresh(reloadRoster=false) {
+  rosterPending ||= reloadRoster
   if(running){queued=true;return running}
   clearTimeout(timer)
   timer=null
   running=(async()=>{
-    do {queued=false;await update()} while(queued && !document.hidden)
+    do {
+      queued=false
+      const reload=rosterPending
+      rosterPending=false
+      await update(reload)
+    } while(queued && (rosterPending || !document.hidden))
   })().finally(()=>{running=null})
   return running
 }
@@ -74,11 +80,11 @@ window.pulse={
   },
   async bind(id,preset,expectedModel){
     try {await request('bind',{id,preset,expectedModel})}
-    finally {await refresh()}
+    finally {await refresh(true)}
   },
-  subscribe(callback){watchers.add(callback);if(latest) callback(latest);else refresh()
+  subscribe(callback){watchers.add(callback);if(latest) callback(latest);else refresh(true)
     return ()=>watchers.delete(callback)},
-  refresh,
+  refresh:()=>refresh(true),
   async pin(id){await request('pin',{id});await refresh()},
   focus(id){return request('focus',{id})}
 }
@@ -95,12 +101,6 @@ setInterval(async()=>{
   try {
     const delta=await request('events')
     if(snapshot!==latest || !delta || running || document.hidden) return
-    // A profile change is only a hint. Reconcile with a full, serialized CLI read
-    // even when the event list is empty or the last Bot has disappeared.
-    if(delta.rosterVersion!=null && delta.rosterVersion!==snapshot.rosterVersion) {
-      await refresh()
-      return
-    }
     if(delta.eventsAvailable!==latest.eventsAvailable ||
         delta.events.length!==latest.events?.length || delta.events.at(-1)?.id!==latest.events?.at(-1)?.id) {
       notify({...latest,events:delta.events,eventsAvailable:delta.eventsAvailable})

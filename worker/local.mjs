@@ -1,6 +1,5 @@
 import {join} from 'node:path'
 import {homedir} from 'node:os'
-import {createHash} from 'node:crypto'
 
 // Orca CLI does not expose configured model IDs or a metadata-only event feed.
 // Project only the necessary columns. A missing profile/schema disables the feature.
@@ -12,15 +11,6 @@ export function localMetadata(root=appData()) {
       db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=100')
       return db.prepare(sql).all(...args)
     } finally { db.close() }
-  }
-  // Only a change hint. The CLI remains authoritative for membership and permissions.
-  function rosterVersion() {
-    const rows=query('profiles/local-default/profile-state.db',`
-      SELECT value ->> '$.id' AS id, value ->> '$.name' AS name
-      FROM profile_state_documents, json_each(payload)
-      WHERE domain='bots' AND value ->> '$.hostId'='local'
-      ORDER BY id,name`)
-    return createHash('sha256').update(JSON.stringify(rows)).digest('base64url')
   }
   function bindings(roster) {
     const rows=query('profiles/local-default/profile-state.db',`
@@ -156,7 +146,7 @@ export function localMetadata(root=appData()) {
       return items.length?items:chats.length?[{tag:s.tag,chatId:chats[0],botId:s.botId}]:[]
     })
   }
-  return {rosterVersion,bindings,events,sessionInfo,collaborations,organizationSignals,organizationChat,workload,reports}
+  return {bindings,events,sessionInfo,collaborations,organizationSignals,organizationChat,workload,reports}
 }
 function appData(){
   if(process.platform==='win32') return join(process.env.APPDATA || join(homedir(),'AppData/Roaming'),'Orca')

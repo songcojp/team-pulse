@@ -49,6 +49,8 @@
   "chartFull": "完整架構",
   "chartCompact": "緊湊視圖",
   "refresh": "重新整理",
+  "refreshBots": "更新 Bot 名單",
+  "refreshBoard": "更新 Bot 名單和看板資料",
   "retry": "再試一次",
   "theme": "主題",
   "theme_classic": "經典深藍",
