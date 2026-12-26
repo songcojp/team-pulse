@@ -85,10 +85,101 @@ async function verifyBotMotion(page,expected=['10','21','31']){
   assert.deepEqual(result.moving,result.reduce?[]:expected.map(id=>[id,'botOrbit','botSweep']))
 }
 
+// Exercise the real background poll with no workspace event, traffic or manual refresh.
+async function verifyRosterChanges(browser,width){
+  const full=width===1440
+  const page=await browser.newPage({viewport:{width,height:900},locale:'zh-CN'})
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.setDefaultTimeout(5500)
+  await page.addInitScript(board=>{
+    window.board=board
+    window.polls=window.reads=0
+    window.orca={document:{get:async()=>({})},plugin:{on(){},request:async(name,p)=>{
+      if(name==='board.read'){window.reads++;return structuredClone(board)}
+      if(name==='board.events'){
+        window.polls++
+        return {events:[],eventsAvailable:true,rosterVersion:board.rosterVersion}
+      }
+      if(name==='board.settings'){Object.assign(board,p);return true}
+      throw Error(name)
+    }}}
+    window.replaceBot=(prev,id)=>{
+      if(prev){
+        board.bots=board.bots.filter(b=>b.id!==prev)
+        delete board.organization.members[prev]
+      }
+      if(id){
+        board.bots.push({id,name:'New '+id,presets:[]})
+        board.organization.members[id]={team:'other'}
+      }
+      board.organization.revision=board.rosterVersion=String(Number(board.rosterVersion)+1)
+    }
+  },{...fixture,rosterVersion:'1'})
+  await page.goto(pathToFileURL(resolve(full?'panel/board.html':'panel/index.html')).href)
+  await page.waitForSelector('#map .node')
+  const zoomIn=async()=>{for(let i=0;i<4;i++)await page.click('#zoomIn')}
+  const transform=()=>page.locator('#world').evaluate(el=>el.style.transform)
+  const checkVisible=async id=>page.waitForFunction(({id,full})=>{
+    const rect=document.querySelector('#viewport').getBoundingClientRect()
+    const nodes=[...document.querySelectorAll('#map .node')]
+    return nodes.some(n=>n.dataset.bot===id) && nodes.every(n=>{
+      const r=n.getBoundingClientRect()
+      return (!full && n.dataset.bot!==id) ||
+        (r.left>=rect.left-1 && r.top>=rect.top-1 && r.right<=rect.right+1 && r.bottom<=rect.bottom+1)
+    })
+  },{id,full})
+  await zoomIn()
+  const manual=await transform()
+  await page.waitForFunction(()=>window.polls>0)
+  assert.equal(await page.evaluate(()=>window.reads),1)
+  await page.evaluate(()=>{
+    board.bots.reverse()
+    board.tasks[0].state='done'
+    return pulse.refresh()
+  })
+  assert.equal(await transform(),manual)
+  await page.click('#preview')
+  await page.evaluate(()=>replaceBot(null,'extra'))
+  await checkVisible('extra')
+  assert.equal(await page.locator('#map .node').count(),21)
+  assert.notEqual(await transform(),manual)
+  assert.equal(await page.locator('#effects .preview,#preview.playing').count(),0)
+  await page.locator('#map [data-bot="extra"]').press('Enter')
+  await page.waitForSelector('#detail')
+  await page.evaluate(()=>replaceBot('extra','replacement'))
+  await checkVisible('replacement')
+  assert.equal(await page.locator('#map .node').count(),21)
+  assert.equal(await page.locator('[data-bot="extra"],#lines [data-to="extra"]').count(),0)
+  assert.ok(await page.locator('#detail').isHidden())
+  await page.click('#fit')
+  await zoomIn()
+  await page.evaluate(()=>replaceBot('replacement',null))
+  await page.waitForSelector('#map [data-bot="replacement"]',{state:'detached'})
+  if(full)await checkVisible('00')
+  else await page.waitForFunction(()=>{
+    const owner=document.querySelector('.orgOwner').getBoundingClientRect()
+    const box=document.querySelector('#viewport').getBoundingClientRect()
+    return owner.top>=box.top && owner.bottom<=box.bottom
+  })
+  assert.equal(await page.locator('#map .node').count(),20)
+  assert.equal(await page.locator('#chartMode').inputValue(),full?'full':'auto')
+  await page.click('#chartToggle')
+  await page.waitForSelector('#workspace.folded')
+  await page.evaluate(()=>{replaceBot(null,'folded');return pulse.refresh()})
+  assert.ok(await page.locator('#viewport').isHidden())
+  await page.click('#chartToggle')
+  await checkVisible('folded')
+  assert.deepEqual(errors,[])
+  await page.close()
+  console.log('OK',width,'automatic roster detection, zoom, replacement, removal and folded chart')
+}
+
 const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})
 await mkdir('artifacts',{recursive:true})
 try {
  const record=process.argv.includes('--record')
+ if(!record)await Promise.all([1440,320].map(width=>verifyRosterChanges(browser,width)))
  for(const width of record?[1600]:[1440,1024,768,900,960,400,320,360]){
   const height=width===1440?900:width===1600?1000:860
   const page=await browser.newPage({locale:width===320?'en-US':'zh-CN',viewport:{width,height},recordVideo:record?{dir:'artifacts',size:{width,height}}:undefined,reducedMotion:width===320?'reduce':'no-preference'})
@@ -443,9 +534,15 @@ try {
   const spark=page.locator('#effects .event .spark').first()
   const position=()=>spark.evaluate(el=>getComputedStyle(el).offsetDistance)
   const start=await position()
-  await wait(120)
-  if(width!==320)assert.notEqual(await position(),start)
-  else assert.equal(await position(),start)
+  if(width!==320){
+    await page.waitForFunction(start=>{
+      const el=document.querySelector('#effects .event .spark')
+      return el && getComputedStyle(el).offsetDistance!==start
+    },start,{timeout:1500})
+  }else{
+    await wait(120)
+    assert.equal(await position(),start)
+  }
   await count('#eventList .eventRow',3)
   await page.evaluate(()=>window.pulse.refresh())
   await count('#effects .event',3)

@@ -45,6 +45,10 @@ export async function readOrca(...args) {
 const KEY='board.v1'
 export default function activate(orca, read=readOrca, metadata=localMetadata(), profile=loadProfile) {
   let matches=[]
+  function rosterVersion() {
+    try {return metadata.rosterVersion?.() ?? null}
+    catch {return null} // The normal full refresh also works without local metadata.
+  }
   function activity() {
     try {return {events:metadata.events(matches),eventsAvailable:true}}
     catch {return {events:[],eventsAvailable:false}}
@@ -59,6 +63,14 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   }
   const call=(name,params)=>orca.host.call(name,params)
   function organizationState(roster,config,prefs) {
+    // A partial list must never remove nodes or authorize edits against a smaller tree.
+    if(!Array.isArray(roster.bots) || roster.truncated) throw Error('Roster unavailable')
+    const ids=new Set()
+    for(const b of roster.bots.filter(local)){
+      if(typeof b.id!=='string' || !b.id.trim() || ids.has(b.id) ||
+        typeof b.name!=='string' || !b.name.trim()) throw Error('Invalid local roster')
+      ids.add(b.id)
+    }
     prefs=readOrganizationPrefs(prefs)
     const teams=organizationTeams(config,prefs)
     const bots=botRows(roster.bots,prefs,{teams,roles:config.roles})
@@ -66,7 +78,6 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   }
   async function currentOrganization() {
     const [roster,prefs]=await Promise.all([read('bot','list'),orca.storage.get(KEY)])
-    if(!Array.isArray(roster.bots)||roster.truncated) throw Error('Roster unavailable')
     return organizationState(roster,profile(),prefs||{})
   }
   async function saveOrganization(prefs) {
@@ -74,11 +85,13 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     orca.panels.post('board.changed',{})
   }
   async function source() {
+    // Sample before the asynchronous reads. Changes during a read trigger another pass.
+    const version=rosterVersion()
     const [roster,sessions,spaces] = await Promise.all([
       read('bot','list'),read('agent','list'),
       call('workspace.list',{}).catch(()=>null)
     ])
-    if(!Array.isArray(roster.bots) || !Array.isArray(sessions.agents)) throw Error('Missing roster')
+    if(!Array.isArray(sessions.agents)) throw Error('Missing sessions')
     const config=profile()
     const prefs={...config.defaults,...await orca.storage.get(KEY)}
     const organization=organizationState(roster,config,prefs)
@@ -153,7 +166,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     try {missions=await center.snapshot(work)}
     catch {flags.partial=true}
     targets=next
-    last={at,planning:config.planning,profile:config.state,bots:bots.map(({team,...bot})=>bot),tasks:work,missions,error:null,...flags,language,
+    last={at,rosterVersion:version,planning:config.planning,profile:config.state,bots:bots.map(({team,...bot})=>bot),tasks:work,missions,error:null,...flags,language,
       theme:validTheme(prefs.theme)?prefs.theme:'classic',
       ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,
       organization:organizationModel(organization),organizationDraft:publicOrganizationDraft(prefs.organizationDraft,organization),
@@ -171,7 +184,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     }
   }
   orca.panels.handle('board.read',()=>serial(snapshot))
-  orca.panels.handle('board.events',activity)
+  orca.panels.handle('board.events',()=>({...activity(),rosterVersion:rosterVersion()}))
   orca.panels.handle('board.organization',input=>serial(async()=>{
     await saveOrganization(editOrganization(input,await currentOrganization()))
     return true

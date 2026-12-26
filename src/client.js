@@ -94,9 +94,16 @@ setInterval(async()=>{
   const snapshot=latest
   try {
     const delta=await request('events')
-    if(snapshot===latest && delta && (delta.eventsAvailable!==latest.eventsAvailable ||
-        delta.events.length!==latest.events?.length || delta.events.at(-1)?.id!==latest.events?.at(-1)?.id)) {
-      notify({...latest,...delta})
+    if(snapshot!==latest || !delta || running || document.hidden) return
+    // A profile change is only a hint. Reconcile with a full, serialized CLI read
+    // even when the event list is empty or the last Bot has disappeared.
+    if(delta.rosterVersion!=null && delta.rosterVersion!==snapshot.rosterVersion) {
+      await refresh()
+      return
+    }
+    if(delta.eventsAvailable!==latest.eventsAvailable ||
+        delta.events.length!==latest.events?.length || delta.events.at(-1)?.id!==latest.events?.at(-1)?.id) {
+      notify({...latest,events:delta.events,eventsAvailable:delta.eventsAvailable})
     }
   } catch { /* The next full snapshot retries automatically. */ }
   finally {polling=false}

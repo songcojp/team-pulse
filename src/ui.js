@@ -199,11 +199,35 @@
   const graph = {
     x:0,y:0,scale:1,width:0,height:0,mode:'auto',signature:'',
     positions:new Map(),nodes:new Map(),rails:[],events:[],seen:new Map(),
-    min:.12,max:2.5,frame:0,previewTimer:0,previewing:false
+    min:.12,max:2.5,frame:0,previewTimer:0,previewing:false,
+    roster:null,reveal:''
   }
   const viewport = $('viewport')
   const world = $('world')
 
+  function syncRoster() {
+    const g = graph, prior = g.roster
+    // Retain sibling order and manual pan/zoom when the host just reorders the list.
+    if (prior && prior.size===bots.size && [...prior].every(id=>bots.has(id))) return
+    g.roster = new Set(bots.keys())
+    if (!prior) return
+
+    if (reporting.member || reporting.drag) {
+      resetEdits('')
+      reportNotice('reportChanged','error')
+    }
+    cancelGesture()
+    stopPreview()
+    $('effects').replaceChildren()
+    g.positions.clear()
+    g.rails = []
+    g.signature = ''
+    // Layout may be deferred while the chart is folded or has no viewport.
+    if (g.mode!=='fit') g.mode = 'auto'
+    g.reveal = [...g.roster].find(id=>!prior.has(id)) ||
+      (bots.has(g.reveal) ? g.reveal : selected)
+    for (const id of prior) if (!bots.has(id)) expanded.delete('member:'+id)
+  }
 
   function transform() {
     const g = graph
@@ -331,8 +355,9 @@
     const g = graph, w = viewport.clientWidth, h = viewport.clientHeight
     if (!w || !h) return
     const columns = org.mode==='compact' ? 1 : org.mode==='full' ? 6 : clamp(Math.floor(w/226),1,6)
+    const ids = [...(g.roster || bots.keys())]
     const signature = JSON.stringify([locale,columns,reporting.revision,
-      [...bots.values()].map(b=>[b.id,teamColors.get(b.team)])])
+      ids.map(id=>[id,teamColors.get(bots.get(id).team)])])
     if (g.signature === signature) {
       if (g.mode === 'manual') constrain()
       else fit(g.mode)
@@ -351,8 +376,8 @@
     const order = []
     const rail = (from,to,color,points) =>
       g.rails.push({from,to,color,d:roundedPath(points)})
-    const units = data.organization?.units || []
-    const tree = pulse.reportLayout([...bots.keys()],reporting.parents,columns,units)
+    const units = bots.size && data.organization?.units || []
+    const tree = pulse.reportLayout(ids,reporting.parents,columns,units)
     viewport.classList.toggle('grouped',!!units.length)
     const owner = tree.positions.get(null)
     org.bridge = owner.y+owner.h+16
@@ -424,7 +449,9 @@
     drawLines()
     $('preview').disabled = !bots.size
     if (!bots.size) {
-      g.mode = 'auto'
+      g.x = g.y = 0
+      g.scale = 1
+      g.reveal = ''
       transform()
       return
     }
@@ -439,6 +466,8 @@
     if (focus?.isConnected && map.contains(focus) && !focus.hidden && focus !== document.activeElement) {
       focus.focus({preventScroll:true})
     }
+    if (g.reveal && g.mode==='auto' && org.mode!=='full') revealNode(g.reveal)
+    g.reveal = ''
   }
 
   function scheduleLayout() {
@@ -582,7 +611,7 @@
         const at = Number(raw.at)
         if (!Number.isFinite(at) || now-at > 60000 || at-now > 60000) continue
         const event = {id:keyOf(raw.id),from:keyOf(raw.from),to:keyOf(raw.to),at,type:raw.type}
-        if (event.id && event.from && event.to) unique.set(event.id,event)
+        if (event.id && bots.has(event.from) && bots.has(event.to)) unique.set(event.id,event)
       }
     }
     graph.events = [...unique.values()].sort((a,b) => a.at-b.at)
@@ -601,9 +630,15 @@
     }
   }
 
-  function preview() {
+  function stopPreview() {
     clearTimeout(graph.previewTimer)
     all('#effects .preview').forEach(el => el.remove())
+    graph.previewing = false
+    $('preview').classList.remove('playing')
+  }
+
+  function preview() {
+    stopPreview()
     const ids = [...graph.positions.keys()]
     if (!ids.length) return
     let delay = 0
@@ -618,8 +653,7 @@
     $('preview').classList.add('playing')
     renderTraffic()
     graph.previewTimer = setTimeout(() => {
-      graph.previewing = false
-      $('preview').classList.remove('playing')
+      stopPreview()
       renderTraffic()
     },reduce.matches ? 1200 : delay+2300)
   }
@@ -731,13 +765,14 @@
   }
   window.addEventListener('pointerup',endGesture)
   window.addEventListener('pointercancel',endGesture)
-  window.addEventListener('blur',() => {
+  function cancelGesture() {
     cancelReportDrag()
+    for (const id of pointers.keys()) if (viewport.hasPointerCapture(id)) viewport.releasePointerCapture(id)
     pointers.clear()
     gesture = null
-    suppressClick = false
     viewport.classList.remove('dragging')
-  })
+  }
+  window.addEventListener('blur',cancelGesture)
   viewport.addEventListener('click',e => {
     if (suppressClick && e.detail !== 0) {
       e.preventDefault()
@@ -1094,10 +1129,13 @@
     const previous = new Map(data.tasks.map(job => [keyOf(job.id),`${job.state}|${job.botId}`]))
     const first = !received
     received = true
+    const reliable = !next.error && Array.isArray(next.bots)
+    const roster = reliable ? next : data
     data = {
       ...next,
-      teams:Array.isArray(next.organization?.teams) ? next.organization.teams : Array.isArray(next.teams) ? next.teams : [],
-      bots:Array.isArray(next.bots) ? next.bots : [],
+      organization:roster.organization,
+      teams:Array.isArray(roster.organization?.teams) ? roster.organization.teams : Array.isArray(roster.teams) ? roster.teams : [],
+      bots:roster.bots,
       tasks:Array.isArray(next.tasks) ? next.tasks : [],
       events:Array.isArray(next.events) ? next.events : []
     }
@@ -1130,8 +1168,10 @@
     indexData()
     if (selected && !bots.has(selected)) {
       selected = ''
+      returnFocus = null
       resetDetail()
     }
+    if (reliable) syncRoster()
     if (team && !teams.has(team)) team = ''
     if (botFilter && !bots.has(botFilter)) botFilter = ''
     if (!data.error && ['refreshError','disconnected'].includes(failure)) failure = ''
@@ -1297,10 +1337,7 @@
     if (folded()) return
     if (reporting.editing && $('chart').contains(e.target)) {
       if (reporting.drag) {
-        cancelReportDrag()
-        pointers.clear()
-        gesture = null
-        viewport.classList.remove('dragging')
+        cancelGesture()
       } else if (!reporting.saving) {
         $('editReporting').click()
         $('editReporting').focus()

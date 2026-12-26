@@ -31,7 +31,7 @@ export function reportLayout(ids, parents, maxColumns, units = []) {
   const nodes = new Map(ids.map(id => [id,{id,parent:parents.get(id),children:[],size:1,count:1}]))
   for (const unit of units) {
     nodes.set(unit.id,{id:unit.id,parent:unit.parent,unit,children:[],size:1,count:0})
-    for (const id of unit.members) nodes.get(id).parent = unit.id
+    for (const id of unit.members) if (nodes.has(id)) nodes.get(id).parent = unit.id
   }
   const owner = {id:null,children:[],size:0}
   const unassigned = {id:undefined,children:[],size:0}

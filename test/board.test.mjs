@@ -193,3 +193,43 @@ test('one revision protects paired edits, including legacy overrides and tempora
   await s.run('organization',{op:'move',id:'A',parent:false,revision:latest.organization.revision})
   assert.deepEqual((await s.run('read')).organization.members.A,{team:'ops'})
 })
+
+test('roster checks are independent of traffic, validate full reads and preserve missing overrides',async()=>{
+  const handlers={},store={reporting:{A:'B'},moves:{B:'eng'}}
+  const host={panels:{handle:(key,fn)=>handlers[key]=fn,post(){}},events:{on(){}},
+    host:{call:async()=>({workspaces:[]})},storage:{get:async()=>store}}
+  let listing={bots},version='old',reads=0
+  const meta={bindings:roster=>roster,events(){throw Error('offline')},
+    rosterVersion(){if(!version)throw Error('profile unavailable');return version}}
+  activate(host,async cmd=>{
+    if(cmd==='bot'){reads++;return listing}
+    return {agents:[]}
+  },meta,()=>demo)
+  const read=handlers['board.read'],poll=handlers['board.events']
+  const first=await read()
+  assert.equal(first.rosterVersion,'old')
+  version='new'
+  assert.deepEqual(await poll(),{rosterVersion:'new',eventsAvailable:false,events:[]})
+  assert.equal(reads,1)
+  for(listing of [{bots:[],truncated:true},{bots:[bots[0],bots[0]]},{bots:[{id:'A'}]},{}]){
+    const stale=await read()
+    assert.equal(stale.error,'unavailable')
+    assert.deepEqual(stale.organization,first.organization)
+    await assert.rejects(handlers['board.organization']({revision:first.organization.revision,op:'move',id:'A',parent:null}),/roster/i)
+  }
+  listing={bots:[bots[0]],unreachable:['remote']}
+  const removed=await read()
+  assert.equal(removed.error,null)
+  assert.equal(removed.rosterVersion,'new')
+  assert.equal(removed.partial,true)
+  assert.deepEqual(removed.organization.members,{A:{team:'design'}})
+  assert.deepEqual(store,{reporting:{A:'B'},moves:{B:'eng'}})
+  listing={bots:[]}
+  assert.deepEqual((await read()).organization.members,{})
+  version=null
+  listing={bots}
+  assert.equal((await poll()).rosterVersion,null)
+  const recovered=await read()
+  assert.deepEqual(recovered.organization,first.organization)
+  assert.equal(recovered.rosterVersion,null)
+})
