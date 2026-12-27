@@ -105,7 +105,7 @@ test('Home and archived chat focus use exact verified Bot/session with no send',
   const read=async(...a)=>{
     calls.push(a)
     if(a[1]==='list')return {bots}
-    if(a[2]==='open')return true
+    if(a[2]==='open')return {bot:vt.name,chatId:a[3],focused:true}
     return {bot:vt.name,chats:[{id,home:true},{id:arch,closed:true}]}
   }
   for(const chatId of ['',arch]){

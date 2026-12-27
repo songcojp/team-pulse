@@ -16,6 +16,7 @@ function fixture({bots=[bot],chats=[home],send}={}) {
     calls.push(args)
     const method=args.slice(0,2).join(' ')
     if(method==='bot list')return {bots}
+    if(method==='bot chats'&&args[2]==='open')return {bot:bot.name,chatId:args[3],focused:true}
     if(method==='bot chats')return {bot:bot.name,chats}
     if(method==='terminal create')return {terminal:{handle:'term_pulse'}}
     if(method==='terminal close')return {}
@@ -85,6 +86,16 @@ test('owner display name and chart preference validate, persist and reset indepe
   for(const bad of [{ownerName:'\n'},{ownerName:'x'.repeat(41)},{ownerName:5},{chartCollapsed:'false'}]){
     assert.throws(()=>settings(bad,prefs))
   }
+})
+
+test('parent chat navigation requires confirmation of the exact focused tab',async()=>{
+  const request={id:bot.id,chatId:home.id}
+  const ack={bot:bot.name,chatId:home.id,focused:true}
+  const {read}=fixture()
+  for(const reply of [null,true,{...ack,focused:false},{...ack,chatId:bot.id},{...ack,bot:'Other'}]){
+    await assert.rejects(openChat(request,board,(...a)=>a[2]==='open'?reply:read(...a)))
+  }
+  assert.deepEqual(await openChat(request,board,read),{focused:true,chatId:home.id,home:true})
 })
 
 test('task links use the verified local chat even if the paired server duplicates a Bot name',async()=>{

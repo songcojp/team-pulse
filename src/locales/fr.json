@@ -156,6 +156,8 @@
   "chat": "Ouvrir le chat",
   "home": "Chat principal",
   "command": "Centre de pilotage du responsable",
+  "openingChat": "Ouverture de la discussion…",
+  "chatOpened": "Discussion ouverte · {name} · {chat}",
   "chatError": "Discussion indisponible. Actualisez et vérifiez le bot.",
   "unsuccessful": "Arrêt ou échec",
   "canceled": "Annulé",

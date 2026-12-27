@@ -156,6 +156,8 @@
   "chat": "Abrir conversa",
   "home": "Conversa principal",
   "command": "Central de comando do responsável",
+  "openingChat": "Abrindo conversa…",
+  "chatOpened": "Conversa aberta · {name} · {chat}",
   "chatError": "Conversa indisponível. Atualize e confira o bot.",
   "unsuccessful": "Interrupção ou falha",
   "canceled": "Cancelado",

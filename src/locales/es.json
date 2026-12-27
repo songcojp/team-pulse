@@ -156,6 +156,8 @@
   "chat": "Abrir chat",
   "home": "Chat principal",
   "command": "Centro de mando del propietario",
+  "openingChat": "Abriendo el chat…",
+  "chatOpened": "Chat abierto · {name} · {chat}",
   "chatError": "Chat no disponible. Actualiza y comprueba el bot.",
   "unsuccessful": "Detenido o fallido",
   "canceled": "Cancelado",

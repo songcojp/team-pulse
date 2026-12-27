@@ -156,6 +156,8 @@
   "chat": "Chat öffnen",
   "home": "Hauptchat",
   "command": "Leitstelle der Geschäftsführung",
+  "openingChat": "Chat wird geöffnet…",
+  "chatOpened": "Geöffnet · {name} · {chat}",
   "chatError": "Chat nicht verfügbar. Aktualisieren und Bot prüfen.",
   "unsuccessful": "Gestoppt oder fehlgeschlagen",
   "canceled": "Abgebrochen",

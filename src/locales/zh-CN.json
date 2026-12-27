@@ -156,6 +156,8 @@
   "chat": "打开对话",
   "home": "主会话",
   "command": "Owner 指挥中心",
+  "openingChat": "正在打开会话…",
+  "chatOpened": "已打开 {name} 的{chat}",
   "chatError": "无法打开对应会话，请刷新后检查 Bot。",
   "unsuccessful": "已停止或失败",
   "canceled": "已取消",

@@ -156,6 +156,8 @@
   "chat": "会話を開く",
   "home": "メインの会話",
   "command": "オーナー指令センター",
+  "openingChat": "チャットを開いています…",
+  "chatOpened": "{name} の「{chat}」を開きました",
   "chatError": "会話を開けません。更新して Bot を確認してください。",
   "unsuccessful": "停止または失敗",
   "canceled": "キャンセル済み",

@@ -325,7 +325,9 @@ try {
       if(name==='board.read')return structuredClone(board)
       if(name==='board.chat'){
         if(typeof p.chatId!=='string')throw Error('Non-JSON chat target')
-        window.chatTarget=p;return true
+        window.chatTarget=p
+        if(window.holdChat)await new Promise(resolve=>window.finishChat=resolve)
+        return window.rejectChat?false:{focused:true,chatId:p.chatId||'home',home:p.chatId==='entry-chat'||!p.chatId}
       }
       if(name==='board.mission'){board.missions=await window.missionRequest(p);return true}
       if(name==='board.events')return structuredClone({events:board.events,eventsAvailable:true})
@@ -435,8 +437,30 @@ try {
     await count('#list article.open',2)
     await count('#list [data-chat]',1)
     await count('#list [data-focus="dispatch:solo"]',1)
-    await click('#list [data-chat]')
+    const parentChat=page.locator('#list [data-chat]')
+    await parentChat.scrollIntoViewIfNeeded()
+    await parentChat.hover()
+    await page.mouse.down()
+    await page.evaluate(()=>{
+      window.holdChat=true
+      board.tasks.find(t=>t.id==='dispatch:solo').title='Updated while pressing'
+      return window.pulse.refresh()
+    })
+    await page.mouse.up()
     assert.deepEqual(await page.evaluate(()=>window.chatTarget),{id:'12',chatId:'entry-chat'})
+    await page.waitForSelector('#list [data-chat][aria-busy=true]')
+    await page.evaluate(()=>{window.holdChat=false;window.finishChat()})
+    const receipt=page.locator('#list [data-task="dispatch:child"] [role=status]')
+    await page.waitForSelector('#list [data-chat]:not([aria-busy=true])')
+    assert.match(await receipt.innerText(),width===320?/Home chat/:/主会话/)
+    assert.ok((await receipt.innerText()).includes('12'))
+    assert.ok((await page.locator('#list').innerText()).includes('Updated while pressing'))
+    await page.evaluate(()=>{window.rejectChat=true})
+    await parentChat.press('Enter')
+    await page.waitForFunction(()=>document.querySelector('#list [role=status]')?.innerText.includes(window.pulse.i18n.words[document.documentElement.lang].chatError))
+    await page.evaluate(()=>{window.rejectChat=false})
+    await parentChat.click()
+    await page.waitForFunction(()=>/Home chat|主会话/.test(document.querySelector('#list [role=status]')?.innerText))
     await click('[data-view=members]')
     assert.ok(await page.locator('#taskDisplay').isHidden())
     await count('#list details[open]',0)

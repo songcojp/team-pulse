@@ -56,6 +56,9 @@ export async function openChat(input,board,read){
   const data=await read('bot','chats','--bot',bot.name,'--all')
   const chats=data.chats.filter(c=>input.chatId?c.id===input.chatId:c.home && !c.closed)
   if(data.bot!==bot.name || chats.length!==1 || !uuid.test(chats[0].id))throw Error('No verified chat')
-  await read('bot','chats','open',chats[0].id,'--bot',bot.name,'--focus')
-  return true
+  const chat=chats[0]
+  const result=await read('bot','chats','open',chat.id,'--bot',bot.name,'--focus')
+  if(result?.focused!==true || result.bot!==bot.name || result.chatId!==chat.id)
+    throw Error('Chat focus not confirmed')
+  return {focused:true,chatId:chat.id,home:chat.home===true}
 }

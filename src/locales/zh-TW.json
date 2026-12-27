@@ -156,6 +156,8 @@
   "chat": "開啟對話",
   "home": "主對話",
   "command": "負責人指揮中心",
+  "openingChat": "正在開啟對話…",
+  "chatOpened": "已開啟 {name} 的{chat}",
   "chatError": "無法開啟對應對話，請重新整理後檢查 Bot。",
   "unsuccessful": "已停止或失敗",
   "canceled": "已取消",

@@ -156,6 +156,8 @@
   "chat": "Open chat",
   "home": "Home chat",
   "command": "Owner command center",
+  "openingChat": "Opening chat…",
+  "chatOpened": "Opened {name} · {chat}",
   "chatError": "Chat unavailable. Refresh and check the Bot.",
   "unsuccessful": "Stopped or failed",
   "canceled": "Canceled",

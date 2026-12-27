@@ -51,7 +51,12 @@ function readyEditor(){
 if(isBoard) setTimeout(readyEditor,3200)
 window.pulse={
   isBoard,suggest,commandUI,i18n,reportLayout,organizationSetup,
-  chat:(id,chatId='')=>request('chat',{id,chatId}),
+  async chat(id,chatId=''){
+    const result=await request('chat',{id,chatId})
+    if(result?.focused!==true || !result.chatId || (chatId ? result.chatId!==chatId : !result.home))
+      throw Error('Chat focus unconfirmed')
+    return result
+  },
   async mission(input){
     if(await request('mission',input)!==true)throw Error('Unconfirmed update')
     await refresh()

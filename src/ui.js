@@ -86,9 +86,34 @@
     `<option value="${esc(value)}"${disabled ? ' disabled' : ''}>${esc(label)}</option>`
   const options = () => [...teams].map(([id,name]) => option(id,name)).join('')
 
+  // Replacing the pressed button between pointerdown and click loses the
+  // click. Defer only its container, then render the latest snapshot.
+  let chatPress = null
+  document.addEventListener('pointerdown',event=>{
+    const button=event.target.closest('article[data-task] [data-chat]')
+    if (button && event.isPrimary && event.button===0)
+      chatPress={button,pointer:event.pointerId}
+  })
+  function releaseChatPress(event) {
+    const press=chatPress
+    if (!press || (event.pointerId!=null && event.pointerId!==press.pointer)) return
+    setTimeout(()=>{
+      if (chatPress!==press) return
+      chatPress=null
+      if (press.deferred) press.deferred()
+    },0)
+  }
+  window.addEventListener('pointerup',releaseChatPress,true)
+  window.addEventListener('pointercancel',releaseChatPress,true)
+  window.addEventListener('blur',releaseChatPress)
+
   function renderInto(id, html) {
     const el = $(id)
     if (el.previousMarkup === html) return
+    if (chatPress && el.contains(chatPress.button)) {
+      chatPress.deferred=id==='list'?renderList:renderDetail
+      return
+    }
     el.previousMarkup = html
     const focusKey = el.contains(document.activeElement) ? document.activeElement.dataset.key : null
     const scroll = el.scrollTop
@@ -904,6 +929,31 @@
     }
   }
 
+  let chatNotice, chatTimer
+  async function openTaskChat(button) {
+    const {chat,session,key}=button.dataset
+    if (chatNotice?.pending) return
+    clearTimeout(chatTimer)
+    const notice=chatNotice={chat,session,key,pending:true}
+    renderList()
+    renderDetail()
+    try {
+      const result=await pulse.chat(chat,session)
+      notice.destination=result.home?'home':'botChat'
+    } catch {
+      notice.error=true
+    } finally {
+      notice.pending=false
+      renderList()
+      renderDetail()
+      chatTimer=setTimeout(()=>{
+        chatNotice=null
+        renderList()
+        renderDetail()
+      },6000)
+    }
+  }
+
   function taskMarkup(job,container = 'list') {
     const rawId = keyOf(job.id), id = esc(rawId)
     const list = container==='list'
@@ -912,8 +962,16 @@
     const pinLabel = t(job.pinned ? 'unpin' : 'pin')
     const prefix = `${container}-${id}`
     const session = job.kind==='worker' ? job.parentChatId : job.kind==='item' ? job.chatId : job.chatId || job.id
+    const notice=chatNotice?.key===`chat-${container}-${rawId}` && chatNotice.session===session &&
+      chatNotice.chat===job.botId ? chatNotice : null
+    const feedback=!notice ? '' : notice.pending ? t('openingChat') : notice.error ? t('chatError') :
+      t('chatOpened',{name:by,chat:t(notice.destination)})
     const chat = session && job.botId
-      ? `<button class="${list?'primary':'link'}" data-key="chat-${prefix}" data-chat="${esc(job.botId)}" data-session="${esc(session)}">${t(job.kind==='worker'?'parentChat':'chat')}</button>` : ''
+      ? `<button class="${list?'primary':'link'}" data-key="chat-${prefix}"
+          data-chat="${esc(job.botId)}" data-session="${esc(session)}"
+          aria-busy="${!!notice?.pending}" aria-disabled="${!!chatNotice?.pending}"
+          ${chatNotice?.pending && !notice?'disabled':''}>${t(job.kind==='worker'?'parentChat':'chat')}</button>
+          ${notice?`<span role="status">${esc(feedback)}</span>`:''}` : ''
     const info = job.kind==='item'
       ? t('item')+' · '+esc(t(({planned:'planning',needs_you:'needsYou',in_progress:'working'})[job.status]||job.status)||job.status)
       : `${t('project')} · ${esc(job.project || t('unspecified'))}<br>${t('agent')} · ${esc(job.agent || t('unspecified'))}`
@@ -1478,6 +1536,7 @@
         return showList()
     }
     if ('historyRetry' in d) return void loadHistory()
+    if ('chat' in d && button.closest('article[data-task]')) return void openTaskChat(button)
     if ('chat' in d) return void act('chat',d.chat,d.session||'')
     if ('pin' in d) return void act('pin',d.pin)
     if ('focus' in d) return void act('focus',d.focus)

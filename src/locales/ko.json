@@ -156,6 +156,8 @@
   "chat": "대화 열기",
   "home": "기본 대화",
   "command": "소유자 지휘 센터",
+  "openingChat": "채팅 여는 중…",
+  "chatOpened": "{name} · {chat} 열림",
   "chatError": "대화를 열 수 없습니다. 새로 고침 후 봇을 확인하세요.",
   "unsuccessful": "중단 또는 실패",
   "canceled": "취소됨",
