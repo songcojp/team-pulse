@@ -2,7 +2,7 @@ import {mkdirSync,writeFileSync,renameSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {readOrca} from '../worker/index.mjs'
-import {configRoot,loadProfile,readFiles,source,validate} from '../worker/profile.mjs'
+import {configRoot,initialProfile,loadProfile,readFiles,source,validate} from '../worker/profile.mjs'
 import {exportBackup,requestRestore,backupStatus} from '../worker/portable.mjs'
 import {runtimePaths,marketKey,localKey} from '../worker/paths.mjs'
 
@@ -44,15 +44,7 @@ try{
   if(op==='unlink')link(null)
   else if(op==='status'){ /* report below */ }
   else if(arg && op==='init'){
-    const {bots}=await readOrca('bot','list')
-    const roles=bots.filter(b=>!b.hostId || b.hostId==='local')
-      .map(({name},i)=>({id:'member-'+(i+1),name,team:'team'}))
-    copy({
-      organization:{version:1,teams:[{id:'team',name:'Team'}],roles},
-      projects:{version:1,rules:[]},
-      routing:{version:1,models:[],allow:{}},
-      preferences:{version:1}
-    },resolve(arg))
+    copy(initialProfile(await readOrca('bot','list')),resolve(arg))
     console.log('Saved local roster to',resolve(arg))
   }
   else if(arg && ['import','export','validate','link'].includes(op)){

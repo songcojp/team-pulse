@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
-import {loadProfile,source,readFiles,validate,fallback} from '../worker/profile.mjs'
+import {initialProfile,loadProfile,source,readFiles,validate,fallback} from '../worker/profile.mjs'
 import activate from '../worker/index.mjs'
 import {reportingAfter,reportingTree} from '../worker/organization.mjs'
 import {bind,presets} from '../worker/routes.mjs'
@@ -14,6 +14,14 @@ const roster=[
   {id:'1',name:'Quill',agent:'local',model:'tiny',specialty:'Translation'},
   {id:'2',name:'North Star',agent:'studio',model:'large',specialty:'Research'}
 ]
+test('profile initialization uses only the complete local roster even with paired namesakes',()=>{
+  const bots=[{...roster[0],server:'paired'},...roster,{...roster[1],client:'paired'},
+    {id:'remote',name:'Remote',hostId:'elsewhere'}]
+  const profile=initialProfile({bots})
+  assert.deepEqual(validate(profile).roles.map(r=>r.name),['Quill','North Star'])
+  assert.throws(()=>initialProfile({bots,truncated:true}),/Roster unavailable/)
+  assert.throws(()=>validate(initialProfile({bots:[...roster,{...roster[0],id:'3'}]})),/duplicate bot name/)
+})
 function config(){
   return {
     organization:{version:1,teams:[{id:'words',parent:'lab',name:'Writers'},{id:'lab',name:'Lab'}],

@@ -2,9 +2,18 @@ import {validOrganization} from './validators.mjs'
 import {readFileSync,statSync} from 'node:fs'
 import {runtimePaths} from './paths.mjs'
 import {isAbsolute,join} from 'node:path'
-import {settings} from './data.mjs'
+import {localRoster,settings} from './data.mjs'
 
 export const files=['organization','projects','routing','preferences']
+export function initialProfile(roster){
+  const roles=localRoster(roster).map(({name},i)=>({id:'member-'+(i+1),name,team:'team'}))
+  return {
+    organization:{version:1,teams:[{id:'team',name:'Team'}],roles},
+    projects:{version:1,rules:[]},
+    routing:{version:1,models:[],allow:{}},
+    preferences:{version:1}
+  }
+}
 export function configRoot(){
   return runtimePaths().config
 }
