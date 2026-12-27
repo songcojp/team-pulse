@@ -1,4 +1,7 @@
 {
+  "draftHelper": "提案を作成する Bot（任意）",
+  "draftAutomatic": "自動選択",
+  "draftHelperUnavailable": "利用不可 · {name}",
   "draftTitle": "エージェントで設定",
   "draftResume": "組織案を確認",
   "draftClose": "組織設定を閉じる",
@@ -34,7 +37,7 @@
   "draftBusy": "組織案を更新中…",
   "draftFailed": "操作結果を確認できません。状況と組織図を確認してから再試行してください。",
   "draftInvalid": "組織案が無効か古くなっています。破棄して再度依頼してください。",
-  "draftUnavailable": "稼働中の Bot がありません。Orca で Bot を再開し、ボードを更新してください。",
+  "draftUnavailable": "提案を依頼できる Bot がありません。Orca で他と名前が重複しない Bot を 1 つ以上稼働させ、ボードを更新してください。",
   "draftApplied": "選択した変更を Pulse に反映しました。",
   "editReporting": "組織を編集",
   "finishReporting": "編集を終了",

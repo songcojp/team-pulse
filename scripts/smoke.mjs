@@ -116,7 +116,8 @@ async function verifyEventPlayback(browser){
     window.board=board
     window.orca={document:{get:async()=>({})},plugin:{on(){},request:async(name,p)=>{
       if(name==='board.read')return structuredClone(board)
-      if(name==='board.events')return {events:board.events,eventsAvailable:board.eventsAvailable}
+      if(name==='board.events')return {events:board.events,eventsAvailable:board.eventsAvailable,
+        activeCollaborations:board.activeCollaborations}
       if(name==='board.settings'){Object.assign(board,p);return true}
       throw Error(name)
     }}}
@@ -185,6 +186,22 @@ async function verifyEventPlayback(browser){
   await page.evaluate(()=>{board.eventsAvailable=false;return pulse.refresh()})
   assert.equal(await live.count(),0)
   assert.equal(await page.locator('.eventLine').count(),0)
+  await page.evaluate(()=>{
+    board.eventsAvailable=true
+    board.events=[{id:'history',type:'collaboration',from:'02',to:'10',at:Date.now()}]
+    board.activeCollaborations=[{id:'open',type:'collaboration',from:'02',to:'10',at:Date.now()-3600000}]
+  })
+  const flow=page.locator('#flows .collaborationFlow')
+  await flow.waitFor({state:'attached'})
+  assert.ok(await flow.locator('.flowHead').evaluate(node=>
+    node.getAnimations().some(animation=>animation.effect.getTiming().iterations===Infinity)))
+  assert.ok(await flow.locator('.flowLine').evaluate(node=>parseFloat(getComputedStyle(node).strokeWidth)>=3))
+  await page.emulateMedia({reducedMotion:'reduce'})
+  assert.equal(await flow.locator('.flowHead').evaluate(node=>node.getAnimations().length),0)
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.evaluate(()=>{board.activeCollaborations=[]})
+  await flow.waitFor({state:'detached'})
+  assert.equal(await rows.count(),1,'closing a collaboration must leave history intact')
   assert.deepEqual(errors,[])
   await page.close()
   console.log('OK single event, folded chart, reflow, deduplication, dialog, burst limit, unavailable feed')
@@ -913,9 +930,11 @@ try {
     }
     if(name==='board.organizationDraft') {
       if(input.op==='start') {
-        assert.equal(input.botId,'02')
+        const automatic=input.mode==='organization'
+        if(automatic)assert.equal(Object.hasOwn(input,'botId'),false)
+        else assert.equal(input.botId,'02')
         starts++
-        draft={id:'draft'+starts,state:'pending',botId:input.botId,mode:input.mode,description:input.description,
+        draft={id:'draft'+starts,state:'pending',botId:input.botId ?? '02',automatic,mode:input.mode,description:input.description,
           profileEdit:input.mode==='organization'}
       } else if(input.op==='discard') {
         assert.equal(input.draftId,draft.id)
@@ -1061,8 +1080,22 @@ try {
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   assert.deepEqual(errors,[])
+  const beforeAutomatic=starts
   await click('#organizationSetup')
-  await select('#draftBot','02')
+  assert.equal(await page.inputValue('#draftBot'),'')
+  assert.equal(starts,beforeAutomatic)
+  if(width===400) {
+    await select('#draftBot','02')
+    board.bots=publicBots.map(bot=>bot.id==='02'?{...bot,paused:true}:bot)
+    await page.evaluate(()=>pulse.refresh())
+    assert.equal(await page.inputValue('#draftBot'),'02')
+    assert.ok(await page.locator('#draftStart').isDisabled())
+    assert.equal(starts,beforeAutomatic)
+    await select('#draftBot','')
+    assert.ok(await page.locator('#draftStart').isEnabled())
+    board.bots=publicBots
+    await page.evaluate(()=>pulse.refresh())
+  }
   await page.fill('#draftDescription','   ')
   assert.ok(await page.locator('#draftStart').isEnabled())
   await page.fill('#draftDescription','  10 reports to 02.  ')
@@ -1072,11 +1105,12 @@ try {
   await page.locator('#draftTree').waitFor()
   assert.equal(draft.description,'10 reports to 02.')
   assert.equal(draft.mode,'organization')
+  assert.equal(draft.automatic,true)
   assert.ok(await page.locator('#draftApply').isDisabled())
   await click('#draftRevise')
   await page.locator('#draftDescription').waitFor()
   assert.equal(await page.inputValue('#draftDescription'),'10 reports to 02.')
-  assert.equal(await page.inputValue('#draftBot'),'02')
+  assert.equal(await page.inputValue('#draftBot'),'')
   assert.equal(draft,null)
   await page.fill('#draftDescription','Create Mobile <Lab> under Engineering, move 10 there and have 10 report to 02.')
   await click('#draftStart')

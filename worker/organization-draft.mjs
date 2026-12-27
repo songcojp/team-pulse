@@ -55,7 +55,8 @@ export function makeOrganizationDraft(board,botId,signals,signalAvailable,nonce=
 export function publicOrganizationDraft(draft,board) {
   if(!draft)return null
   const state=board && stale(draft,board) ? 'invalid' : draft.state
-  return {id:draft.id,botId:draft.botId,state,...(draft.mode?{mode:draft.mode,description:draft.description}:{}),
+  return {id:draft.id,botId:draft.botId,state,...(draft.automatic?{automatic:true}:{}),
+    ...(draft.mode?{mode:draft.mode,description:draft.description}:{}),
     ...(draft.schemaRevision?{profileEdit:true}:{}),
     ...(state==='ready'?{rows:draft.rows,...(draft.preview?{preview:draft.preview}:{})}:{})}
 }
@@ -150,12 +151,19 @@ export async function changeOrganizationDraft(input,board,metadata,read,save,sig
   const put=async next=>{await save({...board.prefs,organizationDraft:next});return publicOrganizationDraft(next)}
   if(input?.op==='start') {
     if(draft)throw Error('Review the existing organization draft')
+    const automatic=input.botId===undefined
+    const eligible=board.bots.filter(bot=>!bot.paused && board.bots.filter(other=>other.name===bot.name).length===1)
+    const coordinator=board.planning?.names?.[board.planning.coordinator]
+    const recipient=automatic ? eligible.find(bot=>bot.name===coordinator) || eligible[0] :
+      eligible.find(bot=>bot.id===input.botId)
+    if(!recipient)throw Error('Bot unavailable')
     let signals=[],available=false
     if(!guidedRequest(input)) try {
       const bindings=metadata.bindings(board.bots)
       if(bindings.length) {signals=metadata.organizationSignals(bindings);available=true}
     } catch { /* Role evidence still applies. */ }
-    const {draft:next,body}=makeOrganizationDraft(board,input.botId,signals,available,randomUUID(),input)
+    const {draft:next,body}=makeOrganizationDraft(board,recipient.id,signals,available,randomUUID(),input)
+    if(automatic)next.automatic=true
     await put(next)
     try {
       await sendToBot({id:next.botId,kind:'dispatch',subject:next.subject,body},board,read,signal,64000)

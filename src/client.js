@@ -17,7 +17,7 @@ async function update(reloadRoster){
   let snapshot
   try { snapshot=await request('read',{reuseRoster:!reloadRoster}) }
   catch { snapshot={...latest,at:latest?.at||0,teams:latest?.teams||[],bots:latest?.bots||[],
-    tasks:(latest?.tasks||[]).map(t=>({...t,canFocus:false})),error:'offline',events:[],eventsAvailable:false,partial:true} }
+    tasks:(latest?.tasks||[]).map(t=>({...t,canFocus:false})),error:'offline',events:[],eventsAvailable:false,activeCollaborations:[],partial:true} }
   notify(snapshot)
 }
 function refresh(reloadRoster=false) {
@@ -108,9 +108,12 @@ setInterval(async()=>{
     const delta=await request('events')
     if(snapshot!==latest || !delta || running || document.hidden) return
     const previous=latest.events||[]
+    const active=delta.activeCollaborations
+    const previousActive=latest.activeCollaborations
     if(delta.eventsAvailable!==latest.eventsAvailable || delta.events.length!==previous.length ||
-        delta.events.some((event,i)=>event.id!==previous[i].id)) {
-      notify({...latest,events:delta.events,eventsAvailable:delta.eventsAvailable})
+        delta.events.some((event,i)=>event.id!==previous[i].id) || active?.length!==previousActive?.length ||
+        active?.some((event,i)=>event.id!==previousActive[i].id)) {
+      notify({...latest,events:delta.events,eventsAvailable:delta.eventsAvailable,activeCollaborations:active})
     }
   } catch { /* The next full snapshot retries automatically. */ }
   finally {polling=false}

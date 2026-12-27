@@ -48,6 +48,35 @@ test('unknown IDs, fabricated token, existing assignments and cycles cannot be a
   assert.deepEqual(normalizeProposal(reply('test',[]),draft,b),[])
 })
 
+test('organization setup can choose a local helper automatically or use an explicit Bot',async()=>{
+  const current={...board(),planning:{coordinator:'coordinator',names:{coordinator:'Coordinator'}}}
+  const sent=[]
+  const read=async (...args)=>{
+    switch(args.slice(0,2).join(' ')) {
+      case 'bot list':return {bots:current.bots}
+      case 'terminal create':return {terminal:{handle:'term_example'}}
+      case 'orchestration send':sent.push(args[args.indexOf('--to')+1]);return true
+      case 'terminal close':return true
+      default:throw Error('Unexpected command')
+    }
+  }
+  let saved
+  const request={op:'start',description:'Review the organization-wide reporting structure.'}
+  const run=(fields={})=>changeOrganizationDraft({...request,...fields},current,{},read,async prefs=>{saved=prefs})
+  const automatic=await run()
+  assert.equal(automatic.botId,ids[1])
+  assert.equal(automatic.automatic,true)
+  assert.equal(saved.organizationDraft.automatic,true)
+  assert.equal(automatic.state,'pending')
+  assert.equal((await run({botId:ids[2]})).automatic,undefined)
+  current.bots=roster.map(bot=>({...bot,paused:bot.id===ids[1]}))
+  assert.equal((await run()).botId,ids[0])
+  await assert.rejects(run({botId:ids[1]}),/Bot unavailable/)
+  current.bots=current.bots.map(bot=>({...bot,paused:true}))
+  await assert.rejects(run(),/Bot unavailable/)
+  assert.deepEqual(sent,[`bot:${ids[1]}`,`bot:${ids[2]}`,`bot:${ids[0]}`])
+})
+
 test('an unconfirmed send stays recoverable and only its dedicated Bot chat supplies a draft',async()=>{
   let prefs={},sendCount=0,chatOwner=false,answer=[]
   const calls=[]

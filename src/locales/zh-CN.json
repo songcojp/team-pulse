@@ -1,4 +1,7 @@
 {
+  "draftHelper": "协助生成提案的 Bot（可选）",
+  "draftAutomatic": "自动选择",
+  "draftHelperUnavailable": "不可用 · {name}",
   "draftTitle": "Agent 辅助设置",
   "draftResume": "查看组织提案",
   "draftClose": "关闭组织设置",
@@ -34,7 +37,7 @@
   "draftBusy": "正在更新提案…",
   "draftFailed": "操作结果未确认。请先查询状态并核对组织架构，再重试。",
   "draftInvalid": "提案无效或已过期。请放弃后重新请求。",
-  "draftUnavailable": "没有可用的 Bot。请在 Orca 中恢复 Bot 运行并刷新看板。",
+  "draftUnavailable": "暂无可用的 Bot。请在 Orca 中确认至少有一个运行中的 Bot 名称不与其他 Bot 重复，然后刷新看板。",
   "draftApplied": "已在 Pulse 中应用所选变更。",
   "editReporting": "编辑架构",
   "finishReporting": "完成编辑",

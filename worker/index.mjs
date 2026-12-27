@@ -18,10 +18,12 @@ import {presets,bind} from './routes.mjs'
 
 const exec=promisify(execFile)
 function executable() {
-  const name=process.platform==='win32'?'orca.exe':'orca'
+  // The Linux package uses orca-ide; orca is also the GNOME screen reader.
+  const name={win32:'orca.exe',linux:'orca-ide'}[process.platform] ?? 'orca'
   const options=[
     process.env.ORCA_CLI_COMMAND,
     join(dirname(process.execPath),'resources','bin',name),
+    process.platform==='linux' && join(dirname(process.execPath),'resources','bin','orca'),
     join(dirname(process.execPath),'../Resources/bin',name),
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA,'Programs','Orca','resources','bin',name),
     '/Applications/Orca.app/Contents/Resources/bin/orca'
@@ -79,10 +81,16 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     profile=portable.profile
     void portable.start().catch(()=>console.warn('Team Pulse could not load saved data. Check the backup and restore status.'))
   }
-  let matches=[],cachedRoster,rosterAttempted=false
+  let matches=[],activeBotIds=[],cachedRoster,rosterAttempted=false
   function activity() {
-    try {return {events:metadata.events(matches),eventsAvailable:true}}
-    catch {return {events:[],eventsAvailable:false}}
+    let events=[],eventsAvailable=false,activeCollaborations=[]
+    try {
+      events=metadata.events(matches)
+      eventsAvailable=true
+    } catch { /* The activity history is optional. */ }
+    try {activeCollaborations=metadata.activeCollaborations?.(activeBotIds) ?? []}
+    catch { /* Leave the graph free of unverified active links. */ }
+    return {events,eventsAvailable,activeCollaborations}
   }
   const cache=new Map()
   let last, targets=new Map(), tail=Promise.resolve()
@@ -98,7 +106,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     prefs=readOrganizationPrefs(prefs)
     const teams=organizationTeams(config,prefs)
     const bots=botRows(rows,prefs,{teams,roles:config.roles})
-    return {prefs,teams,bots,rows,roles:config.roles,units:config.units,schemaRevision:config.schemaRevision,
+    return {prefs,teams,bots,rows,roles:config.roles,units:config.units,planning:config.planning,schemaRevision:config.schemaRevision,
       tree:reportingTree(bots,config.roles,prefs.reporting,config.units,prefs.autoOwner)}
   }
   async function currentOrganization(withSchema=false) {
@@ -202,6 +210,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     catch {flags.partial=true}
     targets=next
     if(!reuseRoster) cachedRoster={bots,matches,unreachable:roster.unreachable}
+    activeBotIds=bots.map(b=>b.id)
     last={at,planning:config.planning,profile:config.state,bots:bots.map(({team,...bot})=>bot),tasks:work,missions,error:null,...flags,language,
       theme:validTheme(prefs.theme)?prefs.theme:'classic',
       ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,
@@ -215,7 +224,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
       targets.clear()
       matches=[]
       return {...(last || {at:0,bots:[],tasks:[]}),partial:true,
-        error:'unavailable',events:[],eventsAvailable:false,
+        error:'unavailable',events:[],eventsAvailable:false,activeCollaborations:[],
         tasks:(last?.tasks || []).map(t=>({...t,canFocus:false}))}
     }
   }
