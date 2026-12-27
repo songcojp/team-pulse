@@ -25,7 +25,8 @@ const client = await build({
 const ui=await text('src/ui.js')
 const [template,themes]=await Promise.all([text('src/index.html'),text('src/themes.css')])
 if(!template.includes('</style>'))throw Error('Panel styles missing')
-const html=template.replace('</style>',()=>themes+'\n</style>')
+const {version,cover,screenshots}=JSON.parse(await text('orca-plugin.json'))
+const html=template.replace('{{version}}',version).replace('</style>',()=>themes+'\n</style>')
 const tag='<script src="./ui.js"></script>'
 if(!html.includes(tag))throw Error('UI entry tag missing')
 const bundle=client.outputFiles[0].text+'\n;\n'+ui
@@ -38,7 +39,6 @@ for (const name of ['motion','framer-motion','motion-dom','motion-utils','ajv'])
   notices.push(name+'\n'+await text('node_modules/'+name+(name==='ajv'?'/LICENSE':'/LICENSE.md')))
 }
 await writeFile('THIRD_PARTY_NOTICES.txt',notices.join('\n\n').replace(/\r\n/g,'\n').trimEnd()+'\n')
-const {cover,screenshots}=JSON.parse(await text('orca-plugin.json'))
 const media=new Set([cover.path,...screenshots.map(item=>item.path),'docs/collapsed.png','docs/describe-en.png','docs/preview-en.png','docs/describe-zh-CN.png','docs/preview-zh-CN.png'])
 for(const path of media){
   if(!/^docs\/[a-z0-9-]+(?:zh-CN)?\.png$/.test(path))throw Error('Invalid preview path: '+path)
