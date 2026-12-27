@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { promisify } from 'node:util'
 import {packageDir,runtimePaths} from './paths.mjs'
@@ -55,14 +55,21 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
   metadata??=localMetadata(paths.data)
   const cli=read
   const openBoard=()=>cli('plugin','open',paths.key,'--editor',fileURLToPath(new URL('../Team.teampulse',import.meta.url)))
-  // A new or updated package may have no folder workspace yet. Resolve only
-  // this missing sender workspace, before sending anything. Never replay a send.
+  // Opening an editor does not register its directory as an Orca workspace.
+  // Reuse a dedicated empty folder across package updates on this host.
+  const sender=join(paths.data,'team-pulse','Team Pulse Dispatch')
+  let registration
   read=async(...args)=>{
+    const creating=args[0]==='terminal' && args[1]==='create' &&
+      args[2]==='--worktree' && args[3]==='path:'+packageDir
+    if(creating && existsSync(sender))args[3]='path:'+sender
     try{return await cli(...args)}
     catch(error){
-      if(error?.code!=='selector_not_found' || args[0]!=='terminal' || args[1]!=='create' ||
-        args[2]!=='--worktree' || args[3]!=='path:'+packageDir)throw error
-      await openBoard()
+      if(!creating || error?.code!=='selector_not_found')throw error
+      mkdirSync(sender,{recursive:true,mode:0o700})
+      registration??=cli('repo','add','--path',sender,'--kind','folder').finally(()=>{registration=null})
+      await registration
+      args[3]='path:'+sender
       return cli(...args)
     }
   }
@@ -72,7 +79,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     profile=portable.profile
     void portable.start().catch(()=>console.warn('Team Pulse could not load saved data. Check the backup and restore status.'))
   }
-  let matches=[],cachedRoster
+  let matches=[],cachedRoster,rosterAttempted=false
   function activity() {
     try {return {events:metadata.events(matches),eventsAvailable:true}}
     catch {return {events:[],eventsAvailable:false}}
@@ -107,6 +114,10 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
   async function source(reuseRoster=false) {
     // Task and workspace updates use the last validated local roster. A failed
     // initial load waits for an explicit retry instead of polling the Bot list.
+    // An already-open panel may outlive the worker and ask to reuse its roster
+    // on the first read after restart. Bootstrap exactly once in that case.
+    if(!rosterAttempted)reuseRoster=false
+    rosterAttempted=true
     if(reuseRoster && !cachedRoster) throw Error('Refresh roster')
     const [roster,sessions,spaces] = await Promise.all([
       reuseRoster ? cachedRoster : read('bot','list'),read('agent','list'),

@@ -79,8 +79,8 @@ export function normalizeProposal(entries,draft,board) {
   const reply=proposalText(entries,draft.id)
   if(draft.mode) {
     const rows=textRows(reply,draft,board)
-    projectText({...draft,rows},board)
-    if(draft.schemaRevision && rows.length)projectOrganizationProfile(board,rows)
+    if(draft.schemaRevision)projectOrganizationProfile(board,rows)
+    else projectText({...draft,rows},board)
     return rows
   }
   const {rows}=reply
@@ -183,6 +183,7 @@ export async function changeOrganizationDraft(input,board,metadata,read,save,sig
   let rows
   try {rows=normalizeProposal(transcript.entries,draft,board)}
   catch {return put({...draft,state:'invalid'})}
-  const preview=draft.mode?projectText({...draft,rows},board).preview:undefined
+  const preview=draft.schemaRevision?projectOrganizationProfile(board,rows).preview:
+    draft.mode?projectText({...draft,rows},board).preview:undefined
   return put({...draft,state:'ready',rows,...(preview?{preview}:{})})
 }

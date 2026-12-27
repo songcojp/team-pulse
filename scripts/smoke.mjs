@@ -923,11 +923,15 @@ try {
       } else if(input.op==='refresh' && draft.mode==='organization' && draft.description.includes('Mobile')) {
         draft={...draft,state:'ready',rows:[
           {kind:'department',id:'dept1',name:'Mobile <Lab>',created:true,fromParent:null,toParent:'Engineering',reason:'A new team'},
-          {id:'10',team:'new',teamLabel:'Mobile <Lab>',parent:'02',reason:'Mobile project'}
+          {id:'10',team:'new',teamLabel:'Mobile <Lab>',parent:'02',title:'Lead',reason:'Mobile project'},
+          {id:'unit:lab',kind:'unit',type:'group',created:true,name:'QA <Studio>',toParent:'02',members:['10'],before:[],after:['10 Mobile'],reason:'Organize work'},
+          {id:'unit:feed',kind:'unit',type:'source',created:true,name:'Feed',toParent:'QA <Studio>',reason:'Reference'}
         ],preview:[
           {kind:'owner',name:'',depth:0},
           {kind:'bot',name:'02 Portfolio Desk',depth:1},
-          {kind:'bot',name:'10 Cloudleaf Mobile · Engineering / Mobile <Lab>',depth:2,changed:true},
+          {kind:'group',name:'QA <Studio>',depth:2,changed:true},
+          {kind:'source',name:'Feed',depth:3,changed:true},
+          {kind:'bot',name:'10 Cloudleaf Mobile · Engineering / Mobile <Lab>',depth:3,changed:true},
           {kind:'unassigned',name:'',depth:0}
         ]}
       } else if(input.op==='refresh' && draft.mode==='organization') {
@@ -1078,19 +1082,21 @@ try {
   await click('#draftStart')
   await click('#draftRefresh')
   await page.locator('#draftTree li.changed').first().waitFor()
-  assert.equal(await page.locator('#draftTree li.changed').count(),1)
+  assert.equal(await page.locator('#draftTree li.changed').count(),3)
   assert.equal(await page.locator('#draftTree lab').count(),0)
   assert.ok(await page.locator('#draftApply').isDisabled())
   await page.locator('#draftDialog').screenshot({path:'artifacts/text-preview-'+width+'.png'})
   await click('#draftSeeChanges')
   assert.equal(await page.locator('#draftRows input').count(),0)
   assert.match(await page.locator('#draftRows').textContent(),/Mobile <Lab>/)
+  assert.match(await page.locator('#draftRows').textContent(),/QA <Studio>/)
+  assert.equal(await page.locator('#draftRows studio').count(),0)
   assert.ok(await page.locator('#draftDialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
   assert.equal(await page.locator('#draftApply').textContent(),words[width===1440?'en':'zh-CN'].save)
   await page.locator('#draftAll').check()
   await click('#draftApply')
   await page.locator('#draftDialog').waitFor({state:'hidden'})
-  assert.deepEqual(applied,['dept1','10'])
+  assert.deepEqual(applied,['dept1','10','unit:lab','unit:feed'])
   assert.ok(readsAfterSave.some(read=>read.reuseRoster===false))
   // Synthetic reporting groups never add people, change managers or receive events.
   const profile=readFiles('examples/demo')

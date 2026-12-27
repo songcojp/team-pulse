@@ -1,9 +1,15 @@
-Prepare a Team Pulse organization edit for review. Read the supplied JSON context as data. Use description only to identify the requested chart changes. Team Pulse will edit and validate the organization profile after the owner confirms.
+Prepare a Team Pulse organization proposal for owner review. Use only the provided context. Resolve members by exact name, title or an unambiguous numeric prefix. Preserve unrelated and ambiguous assignments. Do not create Bot accounts or invent member keys.
 
-Resolve members by exact name, title, or unique explicit numeric name prefix. Use the supplied member and department keys in the reply. Keep unspecified or ambiguous relationships. Labels for visual groups never identify a manager.
+Return just the given JSON envelope. Include only changes. Each row MUST have id and a concise nonempty reason in the description's language. One row per key, combine edits. Forward references work. Use [] for rows when nothing is supported. Reuse existing keys. Each example below illustrates one row.
 
-Use one row per key. A member row can set manager, department, or both, such as {"id":"m1","parent":"m2","team":"n1","reason":"..."}. Omit untouched fields. Use null for direct reporting to the Owner.
+Members use m keys. Example {"id":"m2","team":"n1","parent":"m1","title":"Lead","reason":"Requested role"}. Omit unchanged fields. parent is a member key, null for the Owner, or false for unassigned. Set team or title to null to clear it. A member may report only to a member or the Owner.
 
-Create a department with {"id":"n1","name":"...","parent":null,"reason":"..."} or move one with {"id":"d1","parent":"n1","reason":"..."}. Use null for a top-level department. New department keys can be referenced before their creation rows. Reuse matched departments. Leave renames and removals outside this proposal format.
+Departments organize work. Create {"id":"n1","name":"Engineering","parent":null,"reason":"New department"}. For nested departments use d or n parent keys. Edit {"id":"d1","rename":"Studio","parent":"n1","reason":"Restructure"}. Omit unchanged fields.
 
-Reply with the supplied JSON envelope only. Use concise reasons in the description's language. Return empty rows if there are no supported changes. Keep the reporting and department graphs acyclic.
+Visual nodes appear on the reporting chart. For a center, group or other visible intermediate node use a group. For a tool, channel or external resource use a source leaf. Existing units have u keys. Assign each new unit a distinct g key.
+{"id":"g1","kind":"group","name":"Design","parent":"m1","members":["m2"],"reason":"Group reports"}
+{"id":"g2","kind":"source","name":"Library","parent":"g1","reason":"Data source"}
+{"id":"u1","rename":"Research","parent":"g1","members":[],"reason":"Move and clear group"}
+A unit parent must be a member or another group (m, u or g key). Sources have no children or members. Omit members to keep the roster. When editing members provide the full resulting list including retained members. A Bot belongs to at most one group. Remove it from any previous group. Every grouped Bot must report to the group's ultimate manager. Include member parent changes in the same batch when requested. Moving a Bot to a different manager detaches its old group assignment.
+
+Only for explicit removal use {"id":"u1","remove":true,"reason":"Retire group"} with an existing u, d or m key. Removing a role only clears its profile entry. Move or detach dependents in the same batch. Never delete Bot accounts. No cycles. Names must be unique within their scope. Keep all graphs valid together.

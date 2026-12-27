@@ -44,6 +44,18 @@ function worker(storage,paths,read,{roster=bots,metadata={}}={}){
   },{bindings:()=>roster,events:()=>[],...metadata},undefined,paths)
   return {calls,events,run:(name,input)=>handlers['board.'+name](input)}
 }
+test('a panel surviving worker restart bootstraps the roster on its first background read only',async t=>{
+  const {local,host}=fixture(t)
+  const storage=host(local)
+  const initial=await worker(storage,local).run('read')
+  const resumed=worker(storage,local)
+  for(let i=0;i<3;i++){
+    const board=await resumed.run('read',{reuseRoster:true})
+    assert.equal(board.error,null)
+    assert.deepEqual(board.organization,initial.organization)
+  }
+  assert.equal(resumed.calls.filter(([cmd])=>cmd==='bot').length,1)
+})
 test('zero configuration initializes local Bots, preserves reparenting and explicit unassignment',async t=>{
   const {local,market,host,data}=fixture(t)
   assert.equal(local.key,localKey)
@@ -268,7 +280,7 @@ test('concurrent board and command updates survive in native storage and automat
   assert.equal(state.board.theme,'paper')
   assert.deepEqual(unpack(json(join(local.recovery,localKey+'.latest.json'))),state)
 })
-test('first handoff opens the packaged dashboard only on missing workspace, never retries delivery',async t=>{
+test('first handoff registers a dedicated sender only on missing workspace, never retries delivery',async t=>{
   const {market,host}=fixture(t)
   const handlers={},calls=[]
   const member={...bots[0],id:'a1349ede-332a-456a-a142-b871101643cd'}
@@ -279,7 +291,7 @@ test('first handoff opens the packaged dashboard only on missing workspace, neve
     calls.push(args)
     if(args[0]==='bot')return {bots:[member]}
     if(args[0]==='agent')return {agents:[]}
-    if(args[0]==='plugin'){ready=true;return {}}
+    if(args[0]==='repo'){ready=true;return {}}
     if(args[0]==='terminal'&&args[1]==='create'&&ready)return {terminal:{handle:'term_test'}}
     if(args[1]==='close')return {}
     throw Object.assign(Error('absent'),{code:'selector_not_found'})
@@ -287,6 +299,8 @@ test('first handoff opens the packaged dashboard only on missing workspace, neve
   await handlers['board.read']()
   await assert.rejects(handlers['board.send']({kind:'dispatch',subject:'Sample',body:'Review',id:member.id},{}))
   assert.equal(calls.filter(c=>c[1]==='send').length,1)
-  assert.equal(calls.filter(c=>c[0]==='plugin'&&c[2]===marketKey).length,1)
+  const sender=join(market.data,'team-pulse','Team Pulse Dispatch')
+  assert.deepEqual(calls.filter(c=>c[0]==='repo'),[['repo','add','--path',sender,'--kind','folder']])
+  assert.equal(calls.filter(c=>c[0]==='terminal'&&c[1]==='create').at(-1)[3],'path:'+sender)
   assert.equal(calls.at(-1)[1],'close')
 })

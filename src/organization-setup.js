@@ -46,7 +46,8 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     const changes = ready ? draft.rows : []
     const stale = draft && (draft.state==='invalid' || draft.state==='ready' && (!ready ||
       text && changes.length && !draft.preview?.length ||
-      changes.some(row=>row.kind!=='department' && (!bots.has(row.id) || row.parent!=null && !bots.has(row.parent)))))
+      changes.some(row=>!['department','unit'].includes(row.kind) &&
+        (!bots.has(row.id) || typeof row.parent==='string' && !bots.has(row.parent)))))
     const blocked = !!(busy || data.error || failed)
     $('draftChoose').hidden = $('draftStart').hidden = !choose
     if (choose) setOptions('draftBot',option('',t('chooseBot'))+active.map(b=>option(b.id,b.name)).join(''),chosen)
@@ -91,10 +92,19 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     $('draftSelection').querySelector('span').textContent = t(text ? 'draftConfirmAll' : 'draftAll')
     const change = (label,a,b) => `<span class="change">${esc(t(label))} · ${esc(a)} → ${esc(b)}</span>`
     renderInto('draftRows',changes.map(row=>{
+      const node=row.kind==='unit' ? (row.type==='source'?'draftSource':'draftGroup') :
+        row.kind==='department'?'draftTeam':'draftRole'
+      if(row.remove)return `<div class="flex"><strong>${esc(row.name||reportName(row.id))}</strong>
+        ${change(node,row.name||reportName(row.id),t('remove'))}<small>${esc(row.reason)}</small></div>`
+      const rename=row.previous && row.previous!==row.name ? change(node,row.previous,row.name) : ''
+      if(row.kind==='unit')return `<div class="flex"><strong>${esc(row.name)}</strong>${rename}
+        ${row.created||row.fromParent!==row.toParent?change(node,row.created?t('draftNew'):row.fromParent,row.toParent):''}
+        ${row.members?change('membersScope',row.before.join(', ')||'—',row.after.join(', ')||'—'):''}
+        <small>${esc(row.reason)}</small></div>`
       if (row.kind==='department') {
         const from = row.created ? t('draftNew') : row.fromParent || t('draftRoot')
-        return `<div class="flex"><strong>${esc(row.name)}</strong>
-          ${change('draftParent',from,row.toParent || t('draftRoot'))}<small>${esc(row.reason)}</small></div>`
+        return `<div class="flex"><strong>${esc(row.name)}</strong>${rename}
+          ${row.created||row.fromParent!==row.toParent?change('draftParent',from,row.toParent || t('draftRoot')):''}<small>${esc(row.reason)}</small></div>`
       }
       const from = teams.get(bots.get(row.id).team)
       const to = teams.get(row.team) || row.teamLabel || row.team
@@ -102,7 +112,8 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
       const details = `
         <span class="flex"><strong>${esc(reportName(row.id))}</strong>
         ${row.team ? change('draftTeam',from,to) : ''}
-        ${Object.hasOwn(row,'parent') ? change('reportsTo',manager,reportName(row.parent)) : ''}
+        ${Object.hasOwn(row,'title') ? change('draftRole',row.oldTitle||'—',row.title||'—') : ''}
+        ${Object.hasOwn(row,'parent') ? change('reportsTo',manager,row.parent===false?t('unassigned'):reportName(row.parent)) : ''}
         <small>${esc(row.reason)}${text ? '' : ' · '+esc(t('draftSignals',{count:row.signals}))}</small></span>`
       return text ? `<div>${details}</div>` :
         `<label><input type="checkbox" value="${esc(row.id)}" data-key="${esc(row.id)}">${details}</label>`

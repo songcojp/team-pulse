@@ -28,10 +28,19 @@
           },
           {
             "$ref": "#/$defs/member"
+          },
+          {
+            "$ref": "#/$defs/createUnit"
+          },
+          {
+            "$ref": "#/$defs/editUnit"
+          },
+          {
+            "$ref": "#/$defs/remove"
           }
         ]
       },
-      "maxItems": 576
+      "maxItems": 768
     }
   },
   "required": [
@@ -106,12 +115,29 @@
         },
         "reason": {
           "$ref": "#/$defs/reason"
+        },
+        "rename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^(?!\\s)(?!.*[\\u0000-\\u001f\\u007f]).*\\S$"
         }
       },
       "required": [
         "id",
-        "parent",
         "reason"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "parent"
+          ]
+        },
+        {
+          "required": [
+            "rename"
+          ]
+        }
       ]
     },
     "member": {
@@ -130,6 +156,9 @@
             },
             {
               "type": "null"
+            },
+            {
+              "const": false
             }
           ]
         },
@@ -137,7 +166,27 @@
           "$ref": "#/$defs/reason"
         },
         "team": {
-          "$ref": "#/$defs/department"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/department"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^(?!\\s)(?!.*[\\u0000-\\u001f\\u007f]).*\\S$"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -154,7 +203,131 @@
           "required": [
             "team"
           ]
+        },
+        {
+          "required": [
+            "title"
+          ]
         }
+      ]
+    },
+    "createUnit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^g[1-9][0-9]{0,2}$"
+        },
+        "kind": {
+          "enum": [
+            "group",
+            "source"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^(?!\\s)(?!.*[\\u0000-\\u001f\\u007f]).*\\S$"
+        },
+        "parent": {
+          "type": "string",
+          "pattern": "^[mug][1-9][0-9]{0,2}$"
+        },
+        "members": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 512,
+          "items": {
+            "type": "string",
+            "pattern": "^m[1-9][0-9]{0,2}$"
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "required": [
+        "id",
+        "reason",
+        "kind",
+        "name",
+        "parent"
+      ]
+    },
+    "editUnit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^u[1-9][0-9]{0,2}$"
+        },
+        "rename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^(?!\\s)(?!.*[\\u0000-\\u001f\\u007f]).*\\S$"
+        },
+        "parent": {
+          "type": "string",
+          "pattern": "^[mug][1-9][0-9]{0,2}$"
+        },
+        "members": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 512,
+          "items": {
+            "type": "string",
+            "pattern": "^m[1-9][0-9]{0,2}$"
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "required": [
+        "id",
+        "reason"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "rename"
+          ]
+        },
+        {
+          "required": [
+            "parent"
+          ]
+        },
+        {
+          "required": [
+            "members"
+          ]
+        }
+      ]
+    },
+    "remove": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[udm][1-9][0-9]{0,2}$"
+        },
+        "remove": {
+          "const": true
+        },
+        "reason": {
+          "$ref": "#/$defs/reason"
+        }
+      },
+      "required": [
+        "id",
+        "reason",
+        "remove"
       ]
     }
   }

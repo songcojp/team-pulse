@@ -42,7 +42,9 @@ export function reportingTree(bots,roles,overrides={},groups=[],autoOwner=false)
       members:members.map(key=>roleIds.get(key)).filter(bot=>bot && parents.get(bot)===boss)})
   }
   // Prune empty branches when a Bot is unavailable or was moved locally.
-  const visible=new Set(units.filter(u=>u.kind==='source'||u.members.length).map(u=>u.id))
+  const branches=new Set(groups.map(g=>g.parent))
+  const empty=new Set(groups.filter(g=>!g.members.length && !branches.has(g.id)).map(g=>'unit:'+g.id))
+  const visible=new Set(units.filter(u=>u.kind==='source'||u.members.length||empty.has(u.id)).map(u=>u.id))
   const byId=new Map(units.map(u=>[u.id,u]))
   for(const id of visible) {
     const {parent}=byId.get(id)

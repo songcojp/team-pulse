@@ -40,7 +40,7 @@ orca plugin inspect . --json
 orca plugin install . --json
 ```
 
-3. If prompted, review the approval request and follow the command printed by your local CLI. Select **Team Pulse** in the sidebar, or choose **+ → Team Pulse** in the tab bar. The first handoff opens the dashboard if its workspace is missing. Development folders stay registered by path. Reload a development folder after moving it.
+3. If prompted, review the approval request and follow the command printed by your local CLI. Select **Team Pulse** in the sidebar, or choose **+ → Team Pulse** in the tab bar. If the package has no sender workspace, the first handoff registers a reusable **Team Pulse Dispatch** folder in Orca. Reload a development folder after moving it.
 
 The plugin ID stays `pulse`. New dashboards use `.teampulse`. Existing `.orcapulse` files still open. Dashboard files carry no chat data.
 
@@ -65,7 +65,7 @@ On a fresh install with no team profile, local Bots start under the owner in **U
 
 Open **Edit structure** to place unassigned Bots under the owner without changing existing lines. Dragging a member to a manager saves the new reporting line immediately. Use the dropdowns to edit the manager and department together, then save. Selecting **Unassigned** removes a reporting line. Group labels cannot receive tasks.
 
-Choose **Agent setup** in the editor and select an active Bot. Try “Create Mobile under Engineering. Move 10 and 11 to Mobile and have both report to 02.” Omitted fields stay unchanged. Leave the description blank for suggestions based on roles and 30 days of dispatch and collaboration counts. You can accept those suggestions individually.
+Choose **Agent setup** in the editor and select an active Bot. Try “Create Mobile under Engineering. Move 10 and 11 to Mobile and have both report to 02. Create a Delivery group under 02 with those members and add a Library source inside it.” Departments define membership. Groups and sources appear on the chart. You can rename, move or remove nodes, edit titles and clear assignments. Removing a role leaves the Orca Bot account intact. Reassign dependents before deleting a node. Leave the description blank for suggestions based on roles and 30 days of dispatch and collaboration counts. You can accept those suggestions individually.
 
 Text requests use the Team Pulse schema skill. They send up to 4,000 characters, member names, titles and current structure to a new Orca chat. Review the proposal, confirm the batch, and select **Save**. Pulse validates and saves the edited organization in the board’s portable profile, then refreshes the chart. If you change the linked organization file or relink a profile, Pulse loads the linked organization again.
 
