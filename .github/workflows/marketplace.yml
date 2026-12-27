@@ -1,0 +1,144 @@
+name: Team Pulse release
+
+on:
+  push:
+    branches: [main]
+    paths: [orca-plugin.json, .github/workflows/marketplace.yml]
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        description: Publish the main manifest version or recheck the latest release
+        options: [check, publish]
+        default: check
+  schedule:
+    - cron: '23 */2 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.repository == 'songcojp/team-pulse' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.operation == 'publish')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency: team-pulse-publish
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check publisher, topic and version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY" | jq -e '
+            .visibility == "public" and (.archived or .fork | not) and
+            (.topics | index("orca-plugin") != null)' >/dev/null
+          version=$(jq -er 'select(.id == "pulse") | .version' orca-plugin.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$version" = "$(jq -r .version package.json)"
+          test "$version" = "$(jq -r .version package-lock.json)"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" == "v$version" ]]; then
+            echo "Already published $latest. Increment the manifest version for another release." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            test "$(printf '%s\n' "$latest" "v$version" | sort -V | tail -1)" = "v$version"
+          fi
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.version.outputs.skip != 'true'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build and validate the exact Git and ZIP payloads
+        if: steps.version.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run build
+          npm test
+          git diff --exit-code HEAD
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out" "$RUNNER_TEMP/source"
+          git archive --format=zip -o "$out/Team-Pulse-$TAG-source.zip" HEAD
+          unzip -q "$out/Team-Pulse-$TAG-source.zip" -d "$RUNNER_TEMP/source"
+          (cd dist/pulse && zip -q -r "$out/Team-Pulse-$TAG.zip" .)
+          unzip -q "$out/Team-Pulse-$TAG.zip" -d "$RUNNER_TEMP/package"
+          diff -qr dist/pulse "$RUNNER_TEMP/package"
+          (cd "$out" && sha256sum *.zip > SHA256SUMS.txt)
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o orca.deb https://github.com/stablyai/orca/releases/download/v1.4.323/orca-ide_1.4.323_amd64.deb
+          echo 'e9b9db343f5525df75d24fc2326b7e3f76b7d1ff217e8e751425b681b4f64968  orca.deb' | sha256sum -c -
+          dpkg-deb -x orca.deb orca-app
+          cli=$(find orca-app -type f \( -path '*/resources/bin/orca' -o -path '*/resources/bin/orca-ide' \) -print -quit)
+          test -x "$cli"
+          "$cli" plugin validate "$RUNNER_TEMP/source" --json
+          "$cli" plugin check "$RUNNER_TEMP/package" --json
+      - name: Tag the tested commit and publish the release
+        if: steps.version.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null); then
+            test "$ref" = "$GITHUB_SHA"
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          git log -1 --format='%s' > "$notes"
+          echo >> "$notes"
+          echo "Install from Orca using \`$GITHUB_REPOSITORY@$TAG\`, or extract **Team-Pulse-$TAG.zip** and follow the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md#install). Requires Orca Desktop 1.4.323 or newer. Review trusted worker access before approving." >> "$notes"
+          echo >> "$notes"
+          echo "[中文说明](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.zh-CN.md) · [Orca listing status](https://orca.dev/plugins/$GITHUB_REPOSITORY)" >> "$notes"
+          gh release create "$TAG" "$RUNNER_TEMP/release/"* --verify-tag --title "Team Pulse $TAG" --notes-file "$notes" --generate-notes
+          echo "[Team Pulse $TAG](https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG) published from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  catalog:
+    name: Verify Orca community catalog
+    needs: release
+    if: always() && github.repository == 'songcojp/team-pulse' && (needs.release.result == 'success' || needs.release.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the catalog entry, version and commit
+        run: |
+          set -euo pipefail
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          tag=$(jq -r .tag_name <<< "$release")
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]] && (( $(date +%s) - $(date -d "$(jq -r .published_at <<< "$release")" +%s) > 172800 )); then
+            echo "No releases in the last 48 hours." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          repo=repos/stablyai/orca-community-plugins
+          rev=$(gh api "$repo/commits/main" --jq .sha)
+          for file in status orca-catalog; do
+            gh api "$repo/contents/$file.json?ref=$rev" -H 'Accept: application/vnd.github.raw+json' > "$file.json"
+          done
+          status=$(jq -c --arg repo "$GITHUB_REPOSITORY" '.repos[$repo]' status.json)
+          entry=$(jq -c '.plugins[] | select(.id == "songcojp.pulse") | .releases[0]' orca-catalog.json)
+          echo "[Orca listing](https://orca.dev/plugins/$GITHUB_REPOSITORY) · [Catalog snapshot](https://github.com/stablyai/orca-community-plugins/commit/$rev)" >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '.state == "rejected"' <<< "$status" >/dev/null; then
+            echo '::error::Orca rejected the listing. See the listing status for details.'
+            exit 1
+          elif [[ $(jq -r .version <<< "$entry") == "${tag#v}" ]]; then
+            test "$(jq -r .commit <<< "$entry")" = "$sha"
+            jq -e '.state == "listed" and (.plugins | index("songcojp.pulse") != null)' <<< "$status" >/dev/null
+            jq -e '.contentHash | test("^[a-f0-9]{64}$")' <<< "$entry" >/dev/null
+            echo "Listed songcojp.pulse $tag at $sha." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Awaiting Orca indexing for $tag. GitHub release is available."
+            echo "Pending $tag. Current catalog version is $(jq -nr --argjson entry "${entry:-null}" '$entry.version // "unlisted"')." >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -30,6 +30,8 @@ All screenshots use a fictional roster, simulated tasks and sample messages. The
 
 ## Install
 
+Find **Team Pulse** by `songcojp` in Orca’s community catalog. Check the [listing status](https://orca.dev/plugins/songcojp/team-pulse) for indexing delays. For the [latest GitHub release](https://github.com/songcojp/team-pulse/releases/latest), run `orca plugin install songcojp/team-pulse --json` or use the packaged ZIP below.
+
 Use Orca Desktop **1.4.323 or newer**, with its local CLI available as `orca` on Windows. Windows is the verified platform. The packaged plugin needs no npm install.
 
 1. Extract the plugin ZIP anywhere. Open a terminal in the directory containing `orca-plugin.json`.
@@ -132,6 +134,12 @@ orca plugin check dist/pulse --json
 ```
 
 The build writes the installable directory to `dist/pulse`. Edit `src/` and `worker/`, then rebuild both generated HTML entry points. The browser tests use a stub host and generate screenshots in `artifacts/`. They do not send real bot messages. To contribute translations, update the matching keys and placeholders in `src/locales/` and run both test suites.
+
+## Release automation
+
+Update the manifest, package and lockfile versions together and rebuild before merging to `main`. [Team Pulse release](https://github.com/songcojp/team-pulse/actions/workflows/marketplace.yml) tests the build, validates the plugin with Orca, and publishes a new version tag, plugin ZIP, source ZIP and checksums. Keep the `orca-plugin` topic on the public repository.
+
+The workflow checks the catalog immediately and every two hours for 48 hours. In Actions, run **check** for a fresh lookup or **publish** on `main` to retry an unpublished version. Published tags stay fixed.
 
 ## License
 

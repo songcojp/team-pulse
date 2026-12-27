@@ -30,6 +30,8 @@ Team Pulse 是适用于 [Orca Desktop](https://github.com/stablyai/orca) 的独�
 
 ## 安装
 
+在 Orca 社区插件目录中搜索 **Team Pulse**，确认发布者为 `songcojp`。可在[上架状态页](https://orca.dev/plugins/songcojp/team-pulse)查看收录进度。安装 [GitHub 最新发布版](https://github.com/songcojp/team-pulse/releases/latest)可运行 `orca plugin install songcojp/team-pulse --json`，也可按下文安装 ZIP 包。
+
 需要 Orca Desktop 1.4.323 或更高版本和本地命令行工具。已在 Windows 验证。安装预构建包无需 npm。
 
 1. 将插件 ZIP 解压到任意目录，进入含有 `orca-plugin.json` 的文件夹。
@@ -134,6 +136,12 @@ orca plugin check dist/pulse --json
 ```
 
 构建目录为 `dist/pulse`。修改 `src/` 或 `worker/` 后重新构建。浏览器测试使用模拟宿主，不会给真实 Bot 派工，截图保存在 `artifacts/`。翻译文件在 `src/locales/`，修改时请保留占位符并运行两组测试。
+
+## 自动发布
+
+同步更新插件清单、package.json 和锁文件版本，重新构建后合并至 `main`。[Team Pulse release](https://github.com/songcojp/team-pulse/actions/workflows/marketplace.yml) 会运行测试和 Orca 校验，再发布新版本标签、插件包、源码包和校验文件。公开仓库需保留 `orca-plugin` 主题。
+
+发布后立即检查商城收录状态，并在 48 小时内每两小时复查一次。可在 Actions 手动运行 **check** 查询状态，或在 `main` 上运行 **publish** 重试尚未发布的版本。已发布的标签不会移动。
 
 ## 许可证
 
