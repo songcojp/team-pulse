@@ -69,6 +69,8 @@ orca plugin install . --json
 
 文字模式会将描述（最多 4,000 字符）、成员姓名、岗位名和当前架构发到新的 Orca 会话。点击「查询状态」查看结构预览和变更明细。可放弃并修改描述，或确认整批应用到本机看板。关联的配置文件保持不变。
 
+在 Team Pulse 源码目录中调用 [`$team-pulse-schema`](.agents/skills/team-pulse-schema/SKILL.md)，即可直接编辑关联的 `organization.json`、验证配置并刷新看板。
+
 [组织配置 Schema](schemas/organization.schema.json) 和 [文字提案 Schema](schemas/organization-proposal.schema.json) 使用 JSON Schema 2020-12。插件还会检查引用、循环关系、部门深度及提案是否过期。
 
 **可选团队配置** · 在解压目录或源码目录使用 Node.js 24。请将配置保存在插件和公开仓库之外。[虚构团队示例](examples/demo)不会自动启用。

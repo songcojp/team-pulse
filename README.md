@@ -67,6 +67,8 @@ Choose **Agent setup** in the editor and select an active Bot. Try “Create Mob
 
 Text requests send up to 4,000 characters, member names, titles and current structure to a new Orca chat. Check the chart and changes, then confirm the batch or revise the description. Only confirmation updates the local chart. The linked profile stays unchanged.
 
+From a Team Pulse checkout, invoke [`$team-pulse-schema`](.agents/skills/team-pulse-schema/SKILL.md) to edit the linked `organization.json` directly, validate the profile, and reload the board.
+
 The [organization schema](schemas/organization.schema.json) and [text proposal schema](schemas/organization-proposal.schema.json) use JSON Schema 2020-12. Pulse also checks references, cycles, depth and stale proposals.
 
 **Optional team profile** · From the extracted package or source checkout, use Node.js 24. Keep the profile outside the plugin and any public repository. The [fictional example](examples/demo) is never linked automatically.
