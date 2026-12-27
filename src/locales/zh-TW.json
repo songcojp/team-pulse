@@ -7,6 +7,7 @@
   "draftExample": "例如，在研發部下新增行動開發組，將 10 和 11 調入該組，兩人都向 02 報告。",
   "draftPrivacy": "新的 Orca 對話會收到你的描述、成員姓名、職稱與目前的組織結構，不含聊天紀錄及協作統計。請勿填寫敏感資訊。",
   "draftBatchReady": "請核對 {name} 建議的結構與明細。確認後，所有變更會一併在 Pulse 中生效。",
+  "draftProfileReady": "請核對 {name} 提議且已通過驗證的變更。儲存後會更新此看板的組織設定。",
   "draftConfirmAll": "我已核對並同意所有變更",
   "draftPreview": "結構預覽",
   "draftChanges": "變更明細（{count}）",

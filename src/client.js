@@ -75,7 +75,8 @@ window.pulse={
     const draft=await request('organizationDraft',input)
     if(draft!==null && !draft?.id) throw Error('Unconfirmed draft')
     notify({...latest,organizationDraft:draft})
-    if(input.op==='apply' || running) await refresh()
+    if(input.op==='apply') await refresh(true)
+    else if(running) await refresh()
     return draft
   },
   async organization(input){

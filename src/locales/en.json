@@ -7,6 +7,7 @@
   "draftExample": "For example, create Mobile under Engineering. Move 10 and 11 to Mobile and have both report to 02.",
   "draftPrivacy": "A new Orca chat will receive your description, member names, titles and current structure. Chat history and activity totals stay private. Leave out secrets.",
   "draftBatchReady": "Review the proposed chart and changes from {name}. All changes apply together in Pulse.",
+  "draftProfileReady": "Review {name}'s validated changes. Save to update this board's organization profile.",
   "draftConfirmAll": "I confirm all changes",
   "draftPreview": "Chart preview",
   "draftChanges": "Changes ({count})",

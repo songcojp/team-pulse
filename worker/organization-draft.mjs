@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {clean} from './data.mjs'
 import {sendToBot} from './delivery.mjs'
 import {textRequest,textRows,projectText} from './organization-text.mjs'
+import {projectOrganizationProfile} from './organization-profile.mjs'
 export {organizationTeams} from './organization-text.mjs'
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('base64url')
@@ -12,6 +13,8 @@ const revision=({bots,teams,tree,prefs},mode)=>digest([
 ])
 
 const guidedRequest=input=>!!input.description || (input.mode!==undefined && input.mode!=='auto')
+const stale=(draft,board)=>draft.revision!==revision(board,draft.mode) ||
+  !!(draft.schemaRevision && draft.schemaRevision!==board.schemaRevision)
 
 export function makeOrganizationDraft(board,botId,signals,signalAvailable,nonce=randomUUID(),input={}) {
   const recipient=board.bots.find(bot=>bot.id===botId && !bot.paused)
@@ -22,7 +25,13 @@ export function makeOrganizationDraft(board,botId,signals,signalAvailable,nonce=
   const draft={id:nonce,botId,botName:recipient.name,state:'unknown',subject:`[Pulse ${nonce}] Organization draft`,
     revision:revision(board,guided),members:Object.fromEntries([...memberKeys].map(([id,key])=>[key,id])),
     departments:Object.fromEntries([...teamKeys].map(([id,key])=>[key,id]))}
-  if(guided) return textRequest({...input,mode:input.mode===undefined?'organization':input.mode},board,draft)
+  if(guided) {
+    if(board.schemaProfile){
+      if(!board.schemaRevision)throw Error('Organization profile unavailable')
+      draft.schemaRevision=board.schemaRevision
+    }
+    return textRequest({...input,mode:input.mode===undefined?'organization':input.mode},board,draft)
+  }
   const rows=board.bots.map(bot=>[
     memberKeys.get(bot.id),bot.name,clean(bot.specialty,72),teamKeys.get(bot.team)??null,
     Object.hasOwn(board.tree.parents,bot.id) ? memberKeys.get(board.tree.parents[bot.id])??'owner' : null,
@@ -45,8 +54,9 @@ export function makeOrganizationDraft(board,botId,signals,signalAvailable,nonce=
 
 export function publicOrganizationDraft(draft,board) {
   if(!draft)return null
-  const state=board && draft.revision!==revision(board,draft.mode) ? 'invalid' : draft.state
+  const state=board && stale(draft,board) ? 'invalid' : draft.state
   return {id:draft.id,botId:draft.botId,state,...(draft.mode?{mode:draft.mode,description:draft.description}:{}),
+    ...(draft.schemaRevision?{profileEdit:true}:{}),
     ...(state==='ready'?{rows:draft.rows,...(draft.preview?{preview:draft.preview}:{})}:{})}
 }
 
@@ -65,11 +75,12 @@ function proposalText(entries,token) {
 }
 
 export function normalizeProposal(entries,draft,board) {
-  if(draft.revision!==revision(board,draft.mode)) throw Error('Organization changed')
+  if(stale(draft,board)) throw Error('Organization changed')
   const reply=proposalText(entries,draft.id)
   if(draft.mode) {
     const rows=textRows(reply,draft,board)
     projectText({...draft,rows},board)
+    if(draft.schemaRevision && rows.length)projectOrganizationProfile(board,rows)
     return rows
   }
   const {rows}=reply
@@ -112,8 +123,8 @@ export function normalizeProposal(entries,draft,board) {
   return proposed
 }
 
-export function applyOrganizationDraft(draft,ids,board) {
-  if(draft?.state!=='ready'||draft.revision!==revision(board,draft.mode)||!Array.isArray(ids)||!ids.length||ids.length>draft.rows.length||
+function selectedRows(draft,ids,board) {
+  if(draft?.state!=='ready'||stale(draft,board)||!Array.isArray(ids)||!ids.length||ids.length>draft.rows.length||
     new Set(ids).size!==ids.length)throw Error('Refresh organization draft')
   const changes=new Map(draft.rows.map(row=>[row.id,row]))
   if(draft.mode && ids.length!==changes.size)throw Error('Incomplete organization selection')
@@ -127,7 +138,11 @@ export function applyOrganizationDraft(draft,ids,board) {
     }
     rows.push(row)
   }
-  return {...projectText({rows},board).prefs,organizationDraft:null}
+  return rows
+}
+
+export function applyOrganizationDraft(draft,ids,board) {
+  return {...projectText({rows:selectedRows(draft,ids,board)},board).prefs,organizationDraft:null}
 }
 
 export async function changeOrganizationDraft(input,board,metadata,read,save,signal) {
@@ -149,12 +164,15 @@ export async function changeOrganizationDraft(input,board,metadata,read,save,sig
   }
   if(input?.op==='discard' && draft?.id===input.draftId) return put(null)
   if(input?.op==='apply' && draft?.id===input.draftId) {
-    await save(applyOrganizationDraft(draft,input.ids,board))
+    if(draft.schemaRevision){
+      const {prefs,organization}=projectOrganizationProfile(board,selectedRows(draft,input.ids,board))
+      await save(prefs,organization)
+    }else await save(applyOrganizationDraft(draft,input.ids,board))
     return null
   }
   if(input?.op!=='refresh') throw Error('Invalid organization action')
   if(!draft||draft.state==='invalid') return publicOrganizationDraft(draft)
-  if(draft.revision!==revision(board,draft.mode)) return publicOrganizationDraft(draft,board)
+  if(stale(draft,board)) return publicOrganizationDraft(draft,board)
   if(draft.state==='ready')return publicOrganizationDraft(draft)
   const chatId=metadata.organizationChat(draft.subject)
   if(!chatId) return publicOrganizationDraft(draft)

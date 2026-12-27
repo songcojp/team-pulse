@@ -5,6 +5,8 @@ description: Edit Team Pulse's linked organization JSON and reload the board. Us
 
 # Edit the Team Pulse organization
 
+Team Pulse's Agent Setup uses the [proposal instructions](references/agent-setup.md) for text requests. It validates and saves the approved organization in the board's portable profile. Follow the steps below when editing the linked source outside the app.
+
 1. Run `node scripts/profile.mjs status` from the Team Pulse checkout with Node.js 24 on the Orca host. Use the linked profile directory it reports. If there is no valid link, identify the intended profile before editing. Keep private profile data outside the plugin and public Git history.
 2. Read `schemas/organization.schema.json` and the profile's `organization.json`. Edit the data directly. Preserve stable IDs, exact Bot names, and fields outside the request. `teams[].parent` points to a department ID. `roles[].team` points to a department ID. `roles[].reportsTo` takes a manager's role ID, `null` for a direct report to the Owner, or an omitted field for an unassigned role. Visual `units` must group members who report to the unit's manager. Check `projects.json` and `routing.json` for references when removing a role.
 3. Validate the full candidate with `node scripts/profile.mjs validate <absolute-profile-directory>`. For a Git-managed profile, work in its source repository and follow its publication and sync workflow. For a local profile, stage the edit in a copy of the four-file directory, validate, then atomically replace the edited file after confirming the baseline is still current. Keep the existing link.

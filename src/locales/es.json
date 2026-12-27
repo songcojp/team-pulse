@@ -7,6 +7,7 @@
   "draftExample": "Por ejemplo, crea el equipo Móvil en Ingeniería, traslada allí a 10 y 11 y haz que ambos dependan de 02.",
   "draftPrivacy": "Un nuevo chat de Orca recibirá la descripción, los nombres, los cargos y la estructura actual. Se omiten el historial y las estadísticas. Evita datos sensibles.",
   "draftBatchReady": "Revisa el organigrama y los cambios de {name}. Se aplicarán juntos en Pulse.",
+  "draftProfileReady": "Revisa los cambios validados de {name}. Guarda para actualizar el perfil de organización de este tablero.",
   "draftConfirmAll": "Confirmo todos los cambios",
   "draftPreview": "Vista previa",
   "draftChanges": "Cambios ({count})",

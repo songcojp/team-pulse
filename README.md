@@ -67,7 +67,7 @@ Open **Edit structure** to place unassigned Bots under the owner without changin
 
 Choose **Agent setup** in the editor and select an active Bot. Try “Create Mobile under Engineering. Move 10 and 11 to Mobile and have both report to 02.” Omitted fields stay unchanged. Leave the description blank for suggestions based on roles and 30 days of dispatch and collaboration counts. You can accept those suggestions individually.
 
-Text requests send up to 4,000 characters, member names, titles and current structure to a new Orca chat. Check the chart and changes, then confirm the batch or revise the description. Only confirmation updates the local chart. The linked profile stays unchanged.
+Text requests use the Team Pulse schema skill. They send up to 4,000 characters, member names, titles and current structure to a new Orca chat. Review the proposal, confirm the batch, and select **Save**. Pulse validates and saves the edited organization in the board’s portable profile, then refreshes the chart. If you change the linked organization file or relink a profile, Pulse loads the linked organization again.
 
 From a Team Pulse checkout, invoke [`$team-pulse-schema`](.agents/skills/team-pulse-schema/SKILL.md) to edit the linked `organization.json` directly, validate the profile, and reload the board.
 

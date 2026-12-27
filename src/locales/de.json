@@ -7,6 +7,7 @@
   "draftExample": "Beispiel: Erstelle das Team Mobile in der Entwicklung. Verschiebe 10 und 11 dorthin. Beide berichten an 02.",
   "draftPrivacy": "Ein neuer Orca-Chat erhält Beschreibung, Namen, Positionen und aktuelle Struktur. Verlauf und Aktivitätszahlen bleiben privat. Keine vertraulichen Daten eingeben.",
   "draftBatchReady": "Prüfe das Organigramm und die Änderungen von {name}. Pulse übernimmt alle Änderungen gemeinsam.",
+  "draftProfileReady": "Prüfe die validierten Änderungen von {name}. Beim Speichern wird das Organisationsprofil dieses Boards aktualisiert.",
   "draftConfirmAll": "Ich bestätige alle Änderungen",
   "draftPreview": "Vorschau",
   "draftChanges": "Änderungen ({count})",

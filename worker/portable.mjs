@@ -11,9 +11,12 @@ import {settings} from './data.mjs'
 export const STATE='pulse.v2'
 const fields={'board.v1':'board','missions.v1':'missions'}
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const unlinkedBase=hash(null)
 const object=value=>value && typeof value==='object' && !Array.isArray(value)
 const check=ok=>{if(!ok)throw Error('Invalid Team Pulse backup')}
 const file=(paths,kind)=>join(paths.recovery,paths.key+'.'+kind+'.json')
+const emptyProfile=()=>({organization:{version:1,teams:[],roles:[]},projects:{version:1,rules:[]},
+  routing:{version:1,models:[],allow:{}},preferences:{version:1}})
 function read(path){
   try {
     check(statSync(path).size<=16*1024*1024)
@@ -32,6 +35,7 @@ function write(path,value,replace=false){
 function validateState(value){
   check(object(value) && value.version===2 && object(value.board) && Array.isArray(value.missions))
   if(value.profile!==null)validate(value.profile)
+  if(value.organizationBase!==undefined)check(value.profile && /^[a-f0-9]{64}$/.test(value.organizationBase))
   if(value.board.organization){
     const org=value.board.organization
     check(org.version===1 && object(org.members) && Array.isArray(org.teams) && object(org.parents))
@@ -120,6 +124,7 @@ export function backupStatus(paths=runtimePaths()){
 }
 function transferred(state,from){
   const copy=structuredClone(state)
+  if(copy.organizationBase!==unlinkedBase)delete copy.organizationBase
   // Restoring history must never trigger a dispatch, even after a restart.
   for(const m of copy.missions)for(const step of m.steps){
     if(['queued','sending'].includes(step.state)){
@@ -158,18 +163,38 @@ export function portableStore(storage,paths=runtimePaths()){
     try{
       const stamp=linkStamp(paths)
       // A restored profile is self-contained until the user links a new source.
-      if(current.managed && (!stamp || stamp===current.link))return {config:current.profile?validate(current.profile):fallback(),next:current}
+      if(current.managed && (!stamp || stamp===current.link)){
+        const config=current.profile?validate(current.profile):fallback()
+        if(current.organizationBase===unlinkedBase)config.state='default'
+        return {config,next:current}
+      }
       const directory=source(paths.config)
-      if(!directory && !stamp && current.profile)throw Error('Missing link')
+      if(!directory && !stamp && current.profile && (current.link || !current.organizationBase))throw Error('Missing link')
       const raw=directory?readFiles(directory):null
-      const config=raw?validate(raw):fallback()
-      const next={...current,profile:raw,link:stamp,managed:false}
-      return {config,next}
+      const base=hash(raw?.organization??null)
+      // Keep consuming linked routing and project rules. A new organization
+      // from the source, or an explicit relink, supersedes the board copy.
+      const saved=current.link===stamp && current.organizationBase===base
+      const profile=saved?{...(raw??emptyProfile()),organization:current.profile.organization}:raw
+      const config=profile?validate(profile):fallback()
+      if(!raw)config.state='default'
+      const next={...current,profile,link:stamp,managed:false}
+      if(!saved)delete next.organizationBase
+      return {config,next,base}
     }catch{
       // Preserve the last valid chart, but do not authorize model changes from a stale allowlist.
       const config=current.profile?validate(current.profile):fallback()
       return {config:{...config,state:'invalid'},next:current}
     }
+  }
+  function profileRevision({config,next,base}){
+    return config.state==='invalid'?null:hash([next.link,next.managed,base,next.profile])
+  }
+  function editable(){
+    const read=linked(state)
+    const {config,next,base}=read
+    const revision=profileRevision(read)
+    return {config,next,base,revision,data:next.profile??emptyProfile()}
   }
   async function initialize(){
     if(state)return
@@ -224,12 +249,29 @@ export function portableStore(storage,paths=runtimePaths()){
     profile:()=>linked(state).config,
     refresh:()=>serial(async()=>{
       await initialize()
-      const {config,next}=linked(state)
-      if(next!==state && (next.link!==state.link || hash(next.profile)!==hash(state.profile)))await commit(next)
+      const read=linked(state)
+      const {config,next}=read
+      if(next!==state && (next.link!==state.link || next.managed!==state.managed ||
+        hash(next.profile)!==hash(state.profile) || next.organizationBase!==state.organizationBase))await commit(next)
       else if(mirrorFailed)mirror()
-      return config
+      return {...config,schemaRevision:profileRevision(read)}
     }),
     get partial(){return mirrorFailed},
+    organizationProfile:()=>serial(async()=>{
+      await initialize()
+      const {config,revision,data}=editable()
+      return {config,revision,data:structuredClone(data)}
+    }),
+    saveOrganizationProfile:(revision,board,organization)=>serial(async()=>{
+      await initialize()
+      const current=editable()
+      if(!current.revision || current.revision!==revision)throw Error('Organization profile changed')
+      const profile={...current.data,organization}
+      validate(profile)
+      const next={...current.next,board,profile}
+      if(!next.managed)next.organizationBase=current.base
+      await commit(next)
+    }),
     get:key=>serial(async()=>{await initialize();return structuredClone(state[fields[key]])}),
     set:(key,value)=>serial(async()=>{
       await initialize()

@@ -44,7 +44,7 @@ export function validate(profile){
   const sorted=sortDepartments(teams)
   const names=new Map()
   for(const role of roles){
-    check(!names.has(role.id) && ids.has(role.team),'role')
+    check(!names.has(role.id) && (role.team===undefined || ids.has(role.team)),'role')
     names.set(role.id,role.name)
   }
   check(unique([...names.values()]),'duplicate bot name')

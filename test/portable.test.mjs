@@ -30,19 +30,19 @@ function fixture(t){
   }
   return {local,market,host,cli,data}
 }
-function worker(storage,paths,read){
-  const handlers={},calls=[]
-  const orca={panels:{handle:(key,fn)=>handlers[key]=fn,post(){}},storage,
+function worker(storage,paths,read,{roster=bots,metadata={}}={}){
+  const handlers={},calls=[],events=[]
+  const orca={panels:{handle:(key,fn)=>handlers[key]=fn,post:key=>events.push(key)},storage,
     host:{call:async()=>({workspaces:[]})},events:{on(){}}}
   activate(orca,async(...a)=>{
     calls.push(a)
-    if(a[0]==='bot' && a[1]==='list')return {bots}
+    if(a[0]==='bot' && a[1]==='list')return {bots:roster}
     if(a[0]==='agent' && a[1]==='list')return {agents:[]}
     if(a[0]==='plugin')return {}
     if(read)return read(...a)
     throw Error('unexpected side effect')
-  },{bindings:()=>bots,events:()=>[]},undefined,paths)
-  return {calls,run:(name,input)=>handlers['board.'+name](input)}
+  },{bindings:()=>roster,events:()=>[],...metadata},undefined,paths)
+  return {calls,events,run:(name,input)=>handlers['board.'+name](input)}
 }
 test('zero configuration initializes local Bots, preserves reparenting and explicit unassignment',async t=>{
   const {local,market,host,data}=fixture(t)
@@ -110,6 +110,79 @@ test('linked profile is cached, portable after local uninstall and protected aga
   cli('unlink')
   assert.equal((await destination.refresh()).state,'default')
 })
+test('Agent Setup validates and saves the organization schema through the running worker',async t=>{
+  const {local,host,data,cli}=fixture(t)
+  const external=join(data,'external')
+  mkdirSync(external)
+  const original={
+    organization:{version:1,teams:[{id:'team',name:'Team'}],roles:[
+      {id:'one',name:'One',team:'team',reportsTo:'away'},
+      {id:'two',name:'Two',team:'team'},
+      {id:'away',name:'Unavailable',team:'team',reportsTo:'two'}
+    ]},
+    projects:{version:1,rules:[]},routing:{version:1,models:[],allow:{}},preferences:{version:1}
+  }
+  for(const [key,value] of Object.entries(original))writeFileSync(join(external,key+'.json'),JSON.stringify(value))
+  cli('link',external)
+  const roster=[{...bots[0],id:'a1349ede-332a-456a-a142-b871101643cd'},bots[1]]
+  const storage=host(local)
+  const chatId='00000000-0000-4444-8888-000000000004'
+  let reply
+  const {run,events}=worker(storage,local,async(...args)=>{
+    switch(args.slice(0,2).join(' ')){
+      case 'terminal create':return {terminal:{handle:'term_test'}}
+      case 'terminal close':return {}
+      case 'orchestration send':
+        assert.match(args.at(-1).stdin,/Use the team-pulse-schema skill instructions/)
+        return {}
+      case 'bot chats':return {bot:roster[0].name,chats:[{id:chatId}]}
+      case 'agent read':return {orcaSessionId:chatId,state:'done',
+        entries:[{kind:'message',role:'assistant',text:JSON.stringify(reply)}]}
+      default:throw Error('Unexpected request')
+    }
+  },{roster,metadata:{organizationChat:()=>chatId}})
+  await run('read')
+  const draft=async rows=>{
+    const pending=await run('organizationDraft',{op:'start',botId:roster[0].id,description:'Change the organization'})
+    assert.equal(pending.state,'pending')
+    reply={version:1,mode:'organization',token:pending.id,rows:rows.map(row=>({...row,reason:'Requested change'}))}
+    return run('organizationDraft',{op:'refresh'})
+  }
+  const invalid=await draft([{id:'m2',parent:'m1'}])
+  assert.equal(invalid.state,'invalid')
+  assert.deepEqual(json(storage.file)[STATE].profile,original)
+  await run('organizationDraft',{op:'discard',draftId:invalid.id})
+
+  const changes=[{id:'n1',name:'Studio',parent:'d1'},{id:'m2',team:'n1',parent:null}]
+  let ready=await draft(changes)
+  assert.equal(ready.state,'ready')
+  assert.equal(ready.profileEdit,true)
+  const save=()=>run('organizationDraft',{op:'apply',draftId:ready.id,ids:ready.rows.map(row=>row.id)})
+  const prefsPath=join(external,'preferences.json')
+  writeFileSync(prefsPath,JSON.stringify({version:1,theme:'paper'}))
+  await assert.rejects(save())
+  assert.deepEqual(json(storage.file)[STATE].profile.organization,original.organization)
+  await run('organizationDraft',{op:'discard',draftId:ready.id})
+  ready=await draft(changes)
+  const count=events.length
+  assert.equal(await save(),null)
+  assert.deepEqual(events.slice(count),['board.changed'])
+  const fresh=await run('read',{reuseRoster:true})
+  const studio=fresh.organization.teams.find(team=>team.name==='Studio')
+  assert.deepEqual(fresh.organization.members.b,{team:studio.id,parent:null})
+  assert.equal(fresh.organizationDraft,null)
+  const saved=json(storage.file)[STATE]
+  assert.equal(saved.profile.organization.roles.find(role=>role.id==='two').team,studio.id)
+  assert.deepEqual(saved.board.organization.members,{})
+  assert.deepEqual(json(join(external,'organization.json')),original.organization)
+  assert.equal((await worker(storage,local,undefined,{roster}).run('read')).organization.members.b.team,studio.id)
+  writeFileSync(prefsPath,JSON.stringify({version:1,theme:'dusk'}))
+  assert.equal((await run('read')).theme,'dusk')
+  assert.equal((await run('read')).organization.members.b.team,studio.id)
+  original.organization.teams[0].name='Renamed externally'
+  writeFileSync(join(external,'organization.json'),JSON.stringify(original.organization))
+  assert.equal((await run('read')).organization.members.b.team,'team')
+})
 test('CLI backup and staged restore survive restart, refuse overwrites and back up the previous target',async t=>{
   const {market,local,host,cli,data}=fixture(t)
   const path=join(data,'saved.json')
@@ -132,6 +205,23 @@ test('CLI backup and staged restore survive restart, refuse overwrites and back 
   writeFileSync(path,JSON.stringify(damaged))
   assert.throws(()=>cli('restore',path,'--marketplace','--replace'))
   assert.equal((await portableStore(target,market).get('board.v1')).theme,'dusk')
+})
+test('an unlinked organization can save reporting without requiring departments or losing default routing',async t=>{
+  const {market,local,host,data}=fixture(t)
+  const storage=host(local)
+  const store=portableStore(storage,local)
+  const draft=await store.organizationProfile()
+  const organization={version:1,teams:[],roles:[{id:'one',name:'One',reportsTo:null}]}
+  await store.saveOrganizationProfile(draft.revision,{autoOwner:true},organization)
+  const live=await worker(storage,local).run('read')
+  assert.equal(live.profile,'default')
+  assert.deepEqual(live.organization.members.a,{parent:null,team:'other'})
+  const backup=join(data,'unlinked.json')
+  exportBackup(backup,local)
+  requestRestore(backup,market)
+  const restored=await portableStore(host(market),market).organizationProfile()
+  assert.deepEqual(restored.data.organization,organization)
+  assert.equal(restored.config.state,'default')
 })
 test('a damaged staged file does not block startup or prevent a second restore',async t=>{
   const {market,local,host,data,cli}=fixture(t)

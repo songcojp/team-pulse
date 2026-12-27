@@ -7,6 +7,7 @@
   "draftExample": "Por exemplo, crie a equipe Mobile em Engenharia. Transfira 10 e 11 para ela e defina 02 como gestor de ambos.",
   "draftPrivacy": "Um novo chat do Orca receberá sua descrição, os nomes, os cargos e a estrutura atual, sem histórico nem estatísticas. Evite dados sigilosos.",
   "draftBatchReady": "Confira o organograma e as mudanças de {name}. Todas serão aplicadas juntas no Pulse.",
+  "draftProfileReady": "Confira as alterações validadas de {name}. Salve para atualizar o perfil de organização deste painel.",
   "draftConfirmAll": "Confirmo todas as mudanças",
   "draftPreview": "Prévia",
   "draftChanges": "Mudanças ({count})",

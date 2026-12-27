@@ -91,11 +91,14 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     prefs=readOrganizationPrefs(prefs)
     const teams=organizationTeams(config,prefs)
     const bots=botRows(rows,prefs,{teams,roles:config.roles})
-    return {prefs,teams,bots,rows,roles:config.roles,units:config.units,tree:reportingTree(bots,config.roles,prefs.reporting,config.units,prefs.autoOwner)}
+    return {prefs,teams,bots,rows,roles:config.roles,units:config.units,schemaRevision:config.schemaRevision,
+      tree:reportingTree(bots,config.roles,prefs.reporting,config.units,prefs.autoOwner)}
   }
-  async function currentOrganization() {
-    const [roster,prefs]=await Promise.all([read('bot','list'),storage.get(KEY)])
-    return organizationState(roster,profile(),prefs||{})
+  async function currentOrganization(withSchema=false) {
+    const [roster,prefs,schemaProfile]=await Promise.all([read('bot','list'),storage.get(KEY),
+      withSchema?portable?.organizationProfile():null])
+    const config=schemaProfile?{...schemaProfile.config,schemaRevision:schemaProfile.revision}:profile()
+    return {...organizationState(roster,config,prefs||{}),schemaProfile}
   }
   async function saveOrganization(prefs) {
     await storage.set(KEY,storeOrganizationPrefs(prefs))
@@ -212,7 +215,15 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     return true
   }))
   orca.panels.handle('board.organizationDraft',(input,context)=>serial(async()=>{
-    try {return await changeOrganizationDraft(input,await currentOrganization(),metadata,read,saveOrganization,context?.signal)}
+    try {
+      const board=await currentOrganization(true)
+      const save=async(prefs,organization)=>{
+        if(!organization)return saveOrganization(prefs)
+        await portable.saveOrganizationProfile(board.schemaRevision,storeOrganizationPrefs(prefs),organization)
+        orca.panels.post('board.changed',{})
+      }
+      return await changeOrganizationDraft(input,board,metadata,read,save,context?.signal)
+    }
     catch {throw Error('Organization draft update unavailable')}
   }))
   orca.panels.handle('board.open',async()=>{

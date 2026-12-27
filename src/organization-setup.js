@@ -68,8 +68,9 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     $('draftRefresh').disabled = !!busy
 
     const status = $('draftStatus')
+    const batchStatus = draft?.profileEdit ? 'draftProfileReady' : 'draftBatchReady'
     const key = busy ? 'draftBusy' : data.error ? 'offline' : failed ? 'draftFailed' :
-      stale ? 'draftInvalid' : ready ? changes.length ? (text?'draftBatchReady':'draftReady') : 'draftEmpty' : draft?.state==='unknown' ? 'draftUnknown' :
+      stale ? 'draftInvalid' : ready ? changes.length ? (text?batchStatus:'draftReady') : 'draftEmpty' : draft?.state==='unknown' ? 'draftUnknown' :
       draft ? 'draftPending' : !active.length ? 'draftUnavailable' : text ? 'draftPrivacy' : 'draftIntro'
     status.classList.toggle('error',!!(data.error || failed || stale || draft?.state==='unknown'))
     const message = (notice && key==='draftIntro' ? t(notice)+' ' : '')+t(key,{name:reportName(draft?.botId)})
@@ -113,7 +114,8 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     all.disabled = blocked
     all.checked = selected.size===changes.length
     all.indeterminate = !!selected.size && !all.checked
-    $('draftApply').textContent = text ? t('draftApplyAll',{count:changes.length}) : t('draftApply',{count:selected.size})
+    $('draftApply').textContent = draft.profileEdit ? t('save') :
+      text ? t('draftApplyAll',{count:changes.length}) : t('draftApply',{count:selected.size})
     $('draftApply').disabled = blocked || !selected.size || text && !all.checked
   }
 
