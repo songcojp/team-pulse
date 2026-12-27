@@ -117,9 +117,9 @@ header{flex-wrap:wrap;gap:8px}
 }
 #viewport.dragging,#viewport.dragging .node{cursor:grabbing}
 #world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
-#map,#lines,#effects{position:absolute;inset:0;width:100%;height:100%}
-#lines,#effects{overflow:visible;pointer-events:none}
-#lines{z-index:0}
+#map,#lines,#flows,#effects{position:absolute;inset:0;width:100%;height:100%}
+#lines,#flows,#effects{overflow:visible;pointer-events:none}
+#lines,#flows{z-index:0}
 #map{z-index:1;pointer-events:none}
 #effects{z-index:2}
 #graphEmpty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
@@ -223,8 +223,19 @@ header{flex-wrap:wrap;gap:8px}
 .eventLine{opacity:.69;stroke-width:1.7;stroke-dasharray:15 5;--step:-20px;vector-effect:non-scaling-stroke}
 .eventLine[data-event-type=collaboration]{stroke-dasharray:8 4;--step:-12px}
 .eventLine[data-event-type=message]{stroke-dasharray:2 5;--step:-7px}
+.collaborationFlow{color:var(--collaboration)}
+.flowTrack,.flowLine{stroke:currentColor;vector-effect:non-scaling-stroke}
+.flowTrack{stroke-width:6;opacity:.28}
+.flowLine{stroke-width:3.4}
+.flowPort,.flowHead{fill:var(--beam-core,#fff);stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+.flowHead{display:none}
 @media(prefers-reduced-motion:no-preference){
-  .eventLine{animation:recentTraffic 1.65s linear infinite}
+  #lines:not(.history) .eventLine{animation:recentTraffic 1.65s linear infinite}
+  .flowLine{stroke-dasharray:13 12;--step:-25px;animation:recentTraffic .85s linear infinite}
+  .flowHead{
+    display:block;offset-path:var(--flight);offset-rotate:auto;filter:drop-shadow(0 0 4px currentColor);
+    animation:particle var(--travel) linear infinite
+  }
   @keyframes recentTraffic{to{stroke-dashoffset:var(--step)}}
 }
 .burst{color:var(--beam);pointer-events:none}
@@ -847,6 +858,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
       <div id="viewport" tabindex="0" role="region" aria-labelledby="graphTitle" aria-describedby="graphHelp">
         <div id="world">
           <svg id="lines" aria-hidden="true"></svg>
+          <svg id="flows" aria-hidden="true"></svg>
           <div id="map"></div>
           <svg id="effects" aria-hidden="true"></svg>
         </div>

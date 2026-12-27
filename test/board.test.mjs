@@ -229,7 +229,7 @@ test('task and traffic updates reuse the last good roster until a manual read, i
   const first=await read()
   listing={bots:[]}
   for(let i=0;i<3;i++){
-    assert.deepEqual(await poll(),{eventsAvailable:false,events:[]})
+    assert.deepEqual(await poll(),{eventsAvailable:false,events:[],activeCollaborations:[]})
     assert.deepEqual((await background()).organization,first.organization)
   }
   assert.deepEqual({reads,bindings,agentReads},{reads:1,bindings:1,agentReads:4})

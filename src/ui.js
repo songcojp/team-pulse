@@ -479,7 +479,7 @@
     g.height = bots.size ? tree.height : 0
     world.style.width = `${g.width}px`
     world.style.height = `${g.height}px`
-    for (const id of ['lines','effects']) {
+    for (const id of ['lines','flows','effects']) {
       $(id).setAttribute('viewBox',`0 0 ${Math.max(g.width,1)} ${Math.max(g.height,1)}`)
     }
     drawLines()
@@ -584,6 +584,57 @@
   const eventRoute = event => routeBetween(event.from,event.to,
     {dispatch:-4,collaboration:0,message:4}[event.type])
 
+  // Keep each directed pair mounted across polls, history expiry and unrelated changes.
+  const flows = new Map()
+  const flowKey = (from,to) => JSON.stringify([from,to])
+  const hasLifecycle = () => Array.isArray(data.activeCollaborations)
+  const arrow = 'M-9-6 6 0-9 6-5 0Z'
+  function drawCollaborations() {
+    const pairs = new Map()
+    if (!data.error && hasLifecycle()) {
+      for (const item of data.activeCollaborations) {
+        if (item?.type !== 'collaboration') continue
+        const from = keyOf(item.from), to = keyOf(item.to)
+        if (from !== to && bots.has(from) && bots.has(to)) pairs.set(flowKey(from,to),{from,to})
+      }
+    }
+    for (const [key,{from,to}] of pairs) {
+      const twoWay = pairs.has(flowKey(to,from))
+      const route = routeBetween(from,to,twoWay ? (from < to ? -3.5 : 3.5) : 0)
+      if (!route) {
+        pairs.delete(key)
+        continue
+      }
+      const {d,sx,sy,tx,ty} = route
+      const previous = flows.get(key)
+      if (previous?.path === d) continue
+      const group = document.createElementNS('http://www.w3.org/2000/svg','g')
+      group.setAttribute('class','collaborationFlow')
+      group.dataset.from = from
+      group.dataset.to = to
+      group.style.setProperty('--flight',`path('${d}')`)
+      group.innerHTML = `<path class="route flowTrack" d="${d}"/>
+        <path class="route flowLine" d="${d}"/>
+        <circle class="flowPort" cx="${sx}" cy="${sy}" r="4"/>
+        <path class="flowPort" d="${arrow}" transform="translate(${tx-6} ${ty})"/>
+        <path class="flowHead" d="${arrow}"/>`
+      group.style.setProperty('--travel',clamp(group.firstElementChild.getTotalLength()/250,1.6,5.6)+'s')
+      previous?.group.remove()
+      $('flows').append(group)
+      flows.set(key,{group,path:d})
+    }
+    for (const [key,{group}] of flows) {
+      if (!pairs.has(key)) {
+        group.remove()
+        flows.delete(key)
+      }
+    }
+  }
+
+  // Older hosts have only the recent feed. Once a live snapshot exists, completed
+  // collaborations belong exclusively to the log, even within its 60-second window.
+  const historicalOnly = event => event.type === 'collaboration' && hasLifecycle()
+
   function drawLines() {
     const markers = Object.entries(eventColors).map(([type,color]) =>
       `<marker id="arrow-${type}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
@@ -591,7 +642,9 @@
     const rails = graph.rails.map(r =>
       `<path class="route" data-from="${esc(r.from)}" data-to="${esc(r.to)}" d="${r.d}" stroke="${r.color}" stroke-width="1.5" opacity=".42"/>`).join('')
     const recent = new Map()
-    for (const event of graph.events) recent.set(JSON.stringify([event.from,event.to,event.type]),event)
+    for (const event of graph.events) {
+      if (!historicalOnly(event)) recent.set(JSON.stringify([event.from,event.to,event.type]),event)
+    }
     let paths = ''
     for (const event of recent.values()) {
       const route = eventRoute(event)
@@ -599,7 +652,9 @@
       paths += `<path class="route eventLine" data-event-type="${event.type}" d="${route.d}"
         stroke="${eventColors[event.type]}" marker-end="url(#arrow-${event.type})"/>`
     }
+    $('lines').classList.toggle('history',hasLifecycle())
     renderInto('lines',`<defs>${markers}</defs><g>${rails}</g><g>${paths}</g>`)
+    drawCollaborations()
   }
 
   const eventBurstMs = 6200
@@ -631,7 +686,6 @@
     const launch = !event ? '' : `${path('channel')}${burstFrame('source',source)}
       <circle class="ring departure" cx="${sx}" cy="${sy}" r="7"/>
       <circle class="emitter" cx="${sx}" cy="${sy}" r="4.5"/>`
-    const arrow = 'M-9-6 6 0-9 6-5 0Z'
     const lead = event
       ? `<path class="spark heading" d="${arrow}"/>`
       : '<circle class="spark" r="3"/>'
@@ -688,7 +742,7 @@
   function playEvents() {
     // Keep all recent records and routes, but bound the expensive SVG effects.
     const now = Date.now()
-    const recent = graph.events.filter(e => now-e.at <= 60000).slice(-12)
+    const recent = graph.events.filter(e => !historicalOnly(e) && now-e.at <= 60000).slice(-12)
     const active = new Set(recent.map(e => e.id))
     const running = new Set()
     for (const group of all('#effects .event')) {

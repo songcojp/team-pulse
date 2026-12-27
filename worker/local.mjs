@@ -60,6 +60,32 @@ export function localMetadata(root=runtimePaths().data) {
     previous={rows,seq,at:now,events}
     return events
   }
+  function activeCollaborations(botIds) {
+    if(!botIds.length)return []
+    // An acknowledged handoff can still be working. Older answered rows often
+    // have no end stamp, so require live work linked to the same handoff.
+    return query('orchestration.db',`
+      WITH roster AS MATERIALIZED (SELECT value AS id FROM json_each(?)),
+      open AS MATERIALIZED (SELECT DISTINCT message_id FROM open_bot_requests)
+      SELECT r.from_bot_id AS "from",r.to_bot_id AS "to",max(unixepoch(r.created_at)*1000) AS at
+      FROM bot_requests r
+      JOIN roster a ON a.id=r.from_bot_id JOIN roster b ON b.id=r.to_bot_id
+      LEFT JOIN bot_request_outcomes o ON o.message_id=r.message_id
+      WHERE a.id<>b.id AND r.purpose IN ('handoff','question') AND (
+        (o.message_id IS NULL AND r.message_id IN (SELECT message_id FROM open)) OR
+        (r.purpose='handoff' AND o.outcome IN ('answered','posted') AND o.ended_at IS NULL AND (
+          EXISTS (SELECT 1 FROM structured_mail_sends s WHERE s.message_id=r.message_id) OR
+          EXISTS (SELECT 1 FROM open p JOIN bot_requests child ON child.message_id=p.message_id
+                  WHERE child.from_bot_id=r.to_bot_id AND child.record->>'$.answersRequest'=r.message_id) OR
+          EXISTS (SELECT 1 FROM worker_dock_delegations relation JOIN dispatch_contexts d
+                    ON d.creator_orca_session_id=relation.target
+                  WHERE relation.message_id=r.message_id AND d.status IN ('pending','dispatched')
+                    AND d.created_at>=r.created_at AND coalesce(d.host_scope->>'$.hostId','local')='local')
+        ))
+      )
+      GROUP BY r.from_bot_id,r.to_bot_id ORDER BY r.from_bot_id,r.to_bot_id`,JSON.stringify(botIds))
+      .map(({from,to,at})=>({id:JSON.stringify([from,to]),from,to,type:'collaboration',at}))
+  }
   function sessionInfo(folder,ids) {
     return query('agent-session-domain.db',`
       SELECT session_id AS id, record_json ->> '$.provider' AS agent,
@@ -159,7 +185,7 @@ export function localMetadata(root=runtimePaths().data) {
       return items.length?items:chats.length?[{tag:s.tag,chatId:chats[0],botId:s.botId}]:[]
     })
   }
-  return {bindings,events,sessionInfo,collaborations,organizationSignals,organizationChat,workload,reports}
+  return {bindings,events,activeCollaborations,sessionInfo,collaborations,organizationSignals,organizationChat,workload,reports}
 }
 function eventType(type) {
   if(['handoff','dispatch'].includes(type)) return 'dispatch'
