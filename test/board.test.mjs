@@ -3,6 +3,7 @@ const demo=validate(readFiles('examples/demo'))
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import activate from '../worker/index.mjs'
+import { reportLayout } from '../src/reporting.js'
 import { teamFor,botRows,mapAgents,preferencesAfter } from '../worker/data.mjs'
 
 const bots=[{id:'A', name:'20 Journey Design', agent:'codex', specialty:'UX',chats:{count:2,home:true}},
@@ -34,6 +35,24 @@ function setup(nativeAgents,profile=demo,initial) {
   return {stored:()=>store,run:(key,value)=>handlers['board.'+key](value), events, opens, posts,
     reset:()=>activate(host,read,undefined,()=>profile),fail:()=>{broken=true}}
 }
+test('group totals include every reporting level and exclude visual nodes',()=>{
+  const parents = new Map([
+    ['manager',null], ['leadA','manager'], ['member','leadA'],
+    ['leadB','manager'], ['mentor','leadB'], ['trainee','mentor']
+  ])
+  const units = [
+    {id:'delivery',parent:'manager',members:[]},
+    {id:'a',parent:'delivery',members:['leadA']},
+    {id:'b',parent:'delivery',members:['leadB']},
+    {id:'feed',kind:'source',parent:'leadB',members:[]}
+  ]
+  const {positions} = reportLayout([...parents.keys()],parents,4,units)
+  assert.equal(positions.get('a').count,2)
+  assert.equal(positions.get('b').count,3)
+  assert.equal(positions.get('delivery').count,5)
+  assert.equal(positions.get('mentor').count,1)
+})
+
 test('exact roster assignment only, no prefix inference',()=>{
   for(const role of demo.roles)assert.equal(teamFor(role.name,demo.roles),role.team)
   assert.equal(teamFor('20 Example',demo.roles),'other')
