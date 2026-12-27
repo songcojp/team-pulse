@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { promisify } from 'node:util'
-import {loadProfile} from './profile.mjs'
+import {packageDir,runtimePaths} from './paths.mjs'
+import {portableStore} from './portable.mjs'
 import {organizationModel,readOrganizationPrefs,storeOrganizationPrefs,reportingTree} from './organization.mjs'
 import {editOrganization} from './organization-text.mjs'
 import {changeOrganizationDraft,organizationTeams,publicOrganizationDraft} from './organization-draft.mjs'
@@ -19,6 +20,7 @@ const exec=promisify(execFile)
 function executable() {
   const name=process.platform==='win32'?'orca.exe':'orca'
   const options=[
+    process.env.ORCA_CLI_COMMAND,
     join(dirname(process.execPath),'resources','bin',name),
     join(dirname(process.execPath),'../Resources/bin',name),
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA,'Programs','Orca','resources','bin',name),
@@ -37,13 +39,39 @@ export async function readOrca(...args) {
     child.child.stdin.on('error',()=>{})
     child.child.stdin.end(options.stdin,'utf8')
   }
-  const {stdout}=await child
+  let stdout
+  try {({stdout}=await child)}
+  catch(error){
+    let code
+    try {code=JSON.parse(error.stdout).error?.code}catch{}
+    throw Object.assign(Error('Orca CLI failed'),{code})
+  }
   const r=JSON.parse(stdout)
   if(!r.ok) throw Error('Orca CLI failed')
   return r.result
 }
 const KEY='board.v1'
-export default function activate(orca, read=readOrca, metadata=localMetadata(), profile=loadProfile) {
+export default function activate(orca, read=readOrca, metadata, profile, paths=runtimePaths()) {
+  metadata??=localMetadata(paths.data)
+  const cli=read
+  const openBoard=()=>cli('plugin','open',paths.key,'--editor',fileURLToPath(new URL('../Team.teampulse',import.meta.url)))
+  // A new or updated package may have no folder workspace yet. Resolve only
+  // this missing sender workspace, before sending anything. Never replay a send.
+  read=async(...args)=>{
+    try{return await cli(...args)}
+    catch(error){
+      if(error?.code!=='selector_not_found' || args[0]!=='terminal' || args[1]!=='create' ||
+        args[2]!=='--worktree' || args[3]!=='path:'+packageDir)throw error
+      await openBoard()
+      return cli(...args)
+    }
+  }
+  const portable=profile?null:portableStore(orca.storage,paths)
+  const storage=portable||orca.storage
+  if(portable){
+    profile=portable.profile
+    void portable.start().catch(()=>console.warn('Team Pulse could not load saved data. Check the backup and restore status.'))
+  }
   let matches=[],cachedRoster
   function activity() {
     try {return {events:metadata.events(matches),eventsAvailable:true}}
@@ -51,7 +79,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   }
   const cache=new Map()
   let last, targets=new Map(), tail=Promise.resolve()
-  const center=commandCenter(orca,metadata,read,()=>last)
+  const center=commandCenter({storage,panels:orca.panels},metadata,read,()=>last)
   function serial(fn) {
     const next=tail.then(fn)
     tail=next.catch(()=>{})
@@ -63,14 +91,14 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     prefs=readOrganizationPrefs(prefs)
     const teams=organizationTeams(config,prefs)
     const bots=botRows(rows,prefs,{teams,roles:config.roles})
-    return {prefs,teams,bots,rows,roles:config.roles,units:config.units,tree:reportingTree(bots,config.roles,prefs.reporting,config.units)}
+    return {prefs,teams,bots,rows,roles:config.roles,units:config.units,tree:reportingTree(bots,config.roles,prefs.reporting,config.units,prefs.autoOwner)}
   }
   async function currentOrganization() {
-    const [roster,prefs]=await Promise.all([read('bot','list'),orca.storage.get(KEY)])
+    const [roster,prefs]=await Promise.all([read('bot','list'),storage.get(KEY)])
     return organizationState(roster,profile(),prefs||{})
   }
   async function saveOrganization(prefs) {
-    await orca.storage.set(KEY,storeOrganizationPrefs(prefs))
+    await storage.set(KEY,storeOrganizationPrefs(prefs))
     orca.panels.post('board.changed',{})
   }
   async function source(reuseRoster=false) {
@@ -82,8 +110,8 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
       call('workspace.list',{}).catch(()=>null)
     ])
     if(!Array.isArray(sessions.agents)) throw Error('Missing sessions')
-    const config=profile()
-    const prefs={...config.defaults,...await orca.storage.get(KEY)}
+    const config=portable?await portable.refresh():profile()
+    const prefs={...config.defaults,...await storage.get(KEY)}
     const organization=organizationState(roster,config,prefs)
     const {bots}=organization
     if(reuseRoster) matches=cachedRoster.matches
@@ -99,7 +127,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     const ws=spaces?.workspaces || []
     const at=Date.now()
     const {tasks,targets:next}=mapAgents(sessions.agents,bots,prefs,at,ws)
-    const flags={partial:!!(matches.length!==bots.length || sessions.truncated || roster.unreachable?.length || spaces?.truncated)}
+    const flags={partial:!!(portable?.partial || matches.length!==bots.length || sessions.truncated || roster.unreachable?.length || spaces?.truncated)}
     // Prefer an actual dispatched task title. Never attribute a different session's task.
     const activeSpaces=new Set(tasks.filter(t=>t.state!=='done').map(t=>next.get(t.id)).filter(Boolean))
     await Promise.all([...activeSpaces].map(async workspaceId=>{
@@ -152,7 +180,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
       }
     }
     let work=tasks,missions=last?.missions||[]
-    if(metadata.workload){
+    if(bots.length && metadata.workload){
       try {work=mergeWork(metadata.workload(bots,at),matches,sessions.agents,prefs,tasks,next)}
       catch {flags.partial=true}
     }
@@ -188,8 +216,7 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
     catch {throw Error('Organization draft update unavailable')}
   }))
   orca.panels.handle('board.open',async()=>{
-    const marker=fileURLToPath(new URL('../Team.teampulse',import.meta.url))
-    await read('plugin','open','local.pulse','--editor',marker)
+    await openBoard()
     return true
   })
   orca.panels.handle('board.chat',async input=>{
@@ -235,9 +262,9 @@ export default function activate(orca, read=readOrca, metadata=localMetadata(), 
   }))
   for (const op of ['pin','settings']) orca.panels.handle('board.'+op,input=>serial(async()=>{
     if(!last) await source()
-    const old=await orca.storage.get(KEY)||{}
+    const old=await storage.get(KEY)||{}
     const prefs=op==='settings'?settings(input,old):preferencesAfter(op,input,old,last)
-    await orca.storage.set(KEY,prefs)
+    await storage.set(KEY,prefs)
     orca.panels.post('board.changed',{})
     return true
   }))

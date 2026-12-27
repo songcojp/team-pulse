@@ -821,7 +821,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   <div class="brand">
     <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="var(--mint)" stroke-linecap="round" stroke-width="3" aria-hidden="true"><path d="M2 17h4l4-10 6 19 5-22 4 13h5"/></svg>
     <h1>Team <span>Pulse</span></h1>
-    <small class="mono">v0.17.3</small>
+    <small class="mono">v0.18.0</small>
   </div>
   <span id="sync" class="end mono" role="status"></span>
   <button id="commandToggle" class="primary" aria-controls="commandCenter" aria-expanded="false">
@@ -1121,7 +1121,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
       ${Y?`<div class="ccAction"><textarea rows="3" maxlength="${x.op==="report"?1600:400}" aria-label="${r("notes")}" placeholder="${x.op==="report"?r("evidence"):r("revisionHint")}" data-note>${t(x.note)}</textarea><div class="row">${h("cancel",r("cancel"))}${h("confirm",x.op==="report"?r("submitReport"):r("sendRevision"),"primary")}</div></div>`:`<div class="row">${ne?h("report",r("recordReport")):""}${_||ne?h("return",r("requestRevision")):""}
         ${_?h("accept",r("accept"),"primary end"):""}</div>`}
     </div>`}function B(){let{data:C,locale:S}=s(),L=C.missions||[],U=L.filter(I=>!I.closed),Y=U.flatMap(I=>I.steps).filter(I=>I.state==="review").length,_=Y||U.length;if(e("commandCount").hidden=!_,e("commandCount").textContent=_?String(_):"",e("commandToggle").title=r("command")+(Y?" \xB7 "+r("pendingReviews")+" "+Y:""),e("commandToggle").setAttribute("aria-expanded",String(!i.hidden)),document.querySelector(".orgOwner")?.setAttribute("aria-expanded",String(!i.hidden)),i.hidden)return;let ne=JSON.stringify([S,R().map(I=>[I.id,I.name])]);ne!==y&&(y=ne,l.length&&T());let re={commandTitle:r("command"),goalLabel:r("goalLabel"),priorityLabel:r("priority"),dueLabel:r("due"),suggest:r("buildPlan"),custom:r("manualPlan"),planningHint:r("planningHint"),planTitle:r("planTitle"),cancelPlan:r("editGoal"),dispatchHint:r("dispatchHint"),addStep:r("addStep"),missionTitle:r("deliveryReview")+" \xB7 "+U.length,toggleArchive:u?r("hideClosed"):r("archive")+" \xB7 "+(L.length-U.length)};for(let[I,E]of Object.entries(re))e(I).textContent=E;c.placeholder=r("goalExample");let ee=JSON.stringify([S,L,u,p,x?.tag,x?.op,C.error]);if(v!==ee){v=ee;let I=u?L:U,E=e("missions").querySelector("textarea:focus");e("missions").innerHTML=I.map((A,V)=>{let M=A.steps.filter(W=>W.state==="accepted").length,G=A.steps.filter(W=>W.state==="review").length,w=Math.round(100*M/A.steps.length),K=!A.closed&&A.due&&new Date(A.due+"T23:59:59")<new Date;return`<details data-mission="${t(A.id)}" class="ccBox" ${k.has(A.id)||!b.has(A.id)&&!V?"open":""}>
-          <summary><strong class="flex">${t(A.goal)}</strong><span class="ccId">${A.priority} \xB7 ${M}/${A.steps.length} \xB7 ${w}%</span></summary>
+          <summary><strong class="flex">${t(A.goal)}</strong><span class="ccId">${t(A.priority)} \xB7 ${M}/${A.steps.length} \xB7 ${w}%</span></summary>
           <div class="ccTrack"><div style="width:${w}%"></div></div>
           <div class="row"><small class="flex">${A.closed?r("approved"):r("pendingReviews")+" "+G} \xB7 ${r("progress")}</small>
           <small style="color:var(--${K?"blocked":"sub"})">${K?r("overdue")+" ":""}${t(A.due)}</small></div>

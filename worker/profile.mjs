@@ -1,14 +1,12 @@
 import {validOrganization} from './validators.mjs'
 import {readFileSync,statSync} from 'node:fs'
-import {homedir} from 'node:os'
+import {runtimePaths} from './paths.mjs'
 import {isAbsolute,join} from 'node:path'
 import {settings} from './data.mjs'
 
 export const files=['organization','projects','routing','preferences']
 export function configRoot(){
-  return process.env.TEAM_PULSE_CONFIG_DIR || (process.platform==='win32'
-    ? join(process.env.APPDATA || join(homedir(),'AppData','Roaming'),'Team Pulse')
-    : join(process.env.XDG_CONFIG_HOME || join(homedir(),'.config'),'team-pulse'))
+  return runtimePaths().config
 }
 function check(ok,what){if(!ok) throw Error('Invalid '+what)}
 function shape(data,keys){
@@ -123,7 +121,8 @@ export function source(root=configRoot()){
   let pointer
   try{pointer=json(join(root,'source.json'))}
   catch(e){if(e.code==='ENOENT')return null;throw e}
-  shape(pointer,['directory'])
+  shape(pointer,['directory','revision'])
+  if(pointer.directory===null && typeof pointer.revision==='string')return null
   check(typeof pointer.directory==='string' && isAbsolute(pointer.directory),'source directory')
   return pointer.directory
 }

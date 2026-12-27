@@ -32,7 +32,7 @@ Team Pulse 是适用于 [Orca Desktop](https://github.com/stablyai/orca) 的独�
 
 需要 Orca Desktop 1.4.323 或更高版本和本地命令行工具。已在 Windows 验证。安装预构建包无需 npm。
 
-1. 将插件 ZIP 解压到固定目录，进入含有 `orca-plugin.json` 的文件夹。
+1. 将插件 ZIP 解压到任意目录，进入含有 `orca-plugin.json` 的文件夹。
 2. 检查安装包和权限，再执行安装。
 
 ```sh
@@ -40,7 +40,7 @@ orca plugin inspect . --json
 orca plugin install . --json
 ```
 
-3. 如需授权，请核对权限，按本机 CLI 返回的指纹命令操作。从侧栏打开 **Team Pulse**，或在标签栏选择 **+ → Team Pulse**。首次派工前，建议先从侧栏打开主窗口看板，让宿主识别插件工作区。
+3. 如需授权，请核对权限，按本机 CLI 返回的指纹命令操作。从侧栏打开 **Team Pulse**，或在标签栏选择 **+ → Team Pulse**。首次派工时若未注册工作区，插件会自动打开看板。使用开发目录时，移动目录后需重新加载。
 
 插件 ID 保持为 `pulse`。新看板使用 `.teampulse`，仍能打开旧的 `.orcapulse` 文件。看板文件不存放聊天数据。
 
@@ -61,7 +61,9 @@ orca plugin install . --json
 
 ## 团队配置与语言
 
-首次使用时，本机 Bot 会自动出现在「未分组」，无需编号。派工建议可匹配 Bot 名称和专长，未匹配的步骤需手动指定。可选模型来自本地已观察到的绑定，确认切换前请核实模型权限。
+顶部语言菜单支持跟随系统和九种语言，侧栏与主窗口共享设置。
+
+全新安装且没有团队配置时，本机 Bot 自动归入「未分组」，直接向负责人汇报。新增 Bot 刷新后沿用这个默认值。手动调整和明确设为「未分配」的关系会保留。初始化不会发送消息。派工建议可匹配 Bot 名称和专长，未匹配的步骤需手动指定。可选模型来自本地已观察到的绑定，确认切换前请核实模型权限。
 
 打开「编辑架构」，可将待分配成员挂到负责人下，保留已有的汇报关系。拖动成员到新上级会立即保存。用下拉框可同时调整直属上级和部门，点击保存后一并生效。选择「未分配」可解除汇报关系。分组节点用于展示，不能接收任务。
 
@@ -89,9 +91,24 @@ node scripts/profile.mjs status
 - `routing.json` 定义模型和各岗位可选项。示例为 `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`。请替换成本机可用值，`effort` 可省略。未授权或空列表会禁用切换。
 - `preferences.json` 提供 `ownerName`、`language`、`theme`（`classic`、`paper`、`sage`、`dusk`、`dark`、`light`、`dark-bright` 或 `light-bright`）、`showCompleted`、`tasksExpanded` 和 `chartCollapsed` 的默认值。已有本地偏好优先。
 
-刷新看板即可读取更新。关联文件损坏或缺失时看板提示异常并禁用切换。Windows 的关联记录位于 `%APPDATA%\Team Pulse\source.json`。用 `node scripts/profile.mjs export <新目录>` 导出四份文件，`import <目录>` 导入独立副本，`unlink` 恢复通用默认行为并解除配置限制。导出文件可能含团队隐私。对话、目标和个人偏好留在 Orca。
+刷新看板即可读取更新。关联文件损坏或缺失时，保留上一次有效架构并禁用模型切换。Windows 默认关联记录位于 `%APPDATA%\Team Pulse\source.json`。用 `node scripts/profile.mjs export <新目录>` 仅导出四份关联文件，`import <目录>` 导入独立副本，`unlink` 恢复通用默认行为并解除配置限制。
 
-顶部语言菜单支持跟随系统和九种语言，侧栏与主窗口共享设置。
+## 备份与迁移
+
+**移除本地版之前，先打开一次 0.18.0 或更新版本的本地看板。** 在同一 Orca 用户配置下，首次启用且没有数据的商城版或 Git 版（`songcojp.pulse`）会自动迁移本地版（`local.pulse`）数据。已有目标数据时不会覆盖。核对架构和指挥中心记录后再停用旧版。只用一个版本派工，迁移时排队或发送中的步骤需手工核实。
+
+Orca 在插件存储的 `pulse.v2` 中保存当前数据。插件也会在 Orca 数据根目录的 `team-pulse/recovery` 下按安装身份保存独立恢复副本，支持 `ORCA_USER_DATA_PATH`。卸载后副本仍保留，包含上次有效团队配置、手动调整、草稿、置顶、偏好、目标和验收记录。请妥善保管。Bot 账号、会话正文和任务数据库由 Orca 管理，跨机恢复不会创建 Bot 或重新匹配不同的 Bot ID。
+
+如需独立备份，在解压目录用 Node.js 24 执行以下命令。备份请使用插件目录以外的新文件。以下示例从本地版备份并恢复到商城版。
+
+```powershell
+node scripts/profile.mjs backup "$HOME\Team-Pulse.json" --local
+node scripts/profile.mjs restore "$HOME\Team-Pulse.json" --marketplace
+orca plugin restart songcojp.pulse
+node scripts/profile.mjs backup-status --marketplace
+```
+
+目标已有数据时，核实后才可追加 `--replace`。插件会先备份目标。若重启前目标发生变化或待恢复的文件损坏，插件会跳过恢复，运行 `backup-status` 可在 `skipped` 中查看相应文件。恢复后的配置不依赖原目录。再次执行 `link` 可恢复外部配置同步。
 
 简体中文 · 繁體中文 · English · 日本語 · 한국어 · Español · Français · Deutsch · Português (Brasil)
 
@@ -101,7 +118,7 @@ node scripts/profile.mjs status
 
 插件以当前用户权限运行可信 Node 工作进程。它调用本机 CLI，打开工作区和对话、读取 Agent 状态，并在插件存储中保存偏好、已派目标、报告与验收记录。确认切换 Agent 会修改 Bot 的默认绑定。投递给 Bot 的内容可能由其配置的模型服务处理。
 
-对插件 API 未提供的数据，插件以只读方式查询默认本机 SQLite 配置，按工作区、会话、事项与派工编号匹配记录，读取相关结项说明的前 1,600 个字符。不会查询 SQLite 消息正文。聊天列表命令可能返回问答内容，面板只接收所需的历史元数据。宿主数据库结构或配置变化可能导致记录不全。请勿公开真实看板截图和日志。
+对插件 API 未提供的数据，插件以只读方式查询当前 Orca 数据根目录下的 SQLite 元数据，按工作区、会话、事项与派工编号匹配记录，读取相关结项说明的前 1,600 个字符。不会查询 SQLite 消息正文。聊天列表命令可能返回问答内容，面板只接收所需的历史元数据。宿主数据库结构变化或无法确定用户配置时可能导致记录不全。请勿公开真实看板截图和日志。
 
 ## 从源码构建
 

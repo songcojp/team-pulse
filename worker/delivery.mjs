@@ -1,7 +1,6 @@
-import {fileURLToPath} from 'node:url'
+import {packageDir} from './paths.mjs'
 import {localRoster} from './data.mjs'
 
-const directory=fileURLToPath(new URL('../',import.meta.url))
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
 // This is the only outgoing path. The UI supplies content and an ID, never a
@@ -31,7 +30,7 @@ export async function sendToBot(input,board,read,signal,maxLength=4000) {
   } else {
     // Native handoffs require a sender terminal. Allocate our own empty pane
     // beside Pulse, never borrow the active terminal or type commands into it.
-    const sender=await read('terminal','create','--worktree','path:'+directory,'--title','Team Pulse · Dispatch')
+    const sender=await read('terminal','create','--worktree','path:'+packageDir,'--title','Team Pulse · Dispatch')
     const handle=sender?.terminal?.handle
     if(typeof handle!=='string' || !handle.startsWith('term_')) throw Error('No sender')
     try {

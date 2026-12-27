@@ -151,7 +151,7 @@ export function projectText({rows},board) {
     }
   }
   const bots=board.bots.map(bot=>({...bot,team:moves[bot.id]||bot.defaultTeam||bot.team}))
-  const tree=reportingTree(bots,board.roles,reporting,board.units)
+  const tree=reportingTree(bots,board.roles,reporting,board.units,prefs.autoOwner)
   requireValid([...expected].every(([id,parent])=>Object.hasOwn(tree.parents,id)&&tree.parents[id]===parent) &&
     Object.keys(tree.parents).length===expected.size)
   Object.assign(prefs,{organizationParents:parents,organizationTeams:local,moves,reporting})

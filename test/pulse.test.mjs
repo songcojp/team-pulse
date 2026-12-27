@@ -124,7 +124,7 @@ test('native launch only opens the packaged marker and history checks membership
     calls.push(args)
     if(args[1]==='list')return {bots,agents:[]}
     if(args[1]==='chats')return {bot:a.name,chats:[]}
-  },{bindings:()=>bots,events:()=>[]})
+  },{bindings:()=>bots,events:()=>[]},()=>validate(data))
   await handlers['board.read']()
   await assert.rejects(handlers['board.history']({id:'invented'}))
   await handlers['board.history']({id:'a'})

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {sendToBot,openChat} from '../worker/delivery.mjs'
 import {settings} from '../worker/data.mjs'
 import activate from '../worker/index.mjs'
+import {fallback} from '../worker/profile.mjs'
 
 const bot={id:'dc820162-7e52-4639-867d-754ebfee22a1',agent:'codex',name:'10 Cloudleaf Mobile'}
 const home={home:true,id:'d5f62576-3768-492c-a8f7-2f07b666906d'}
@@ -71,7 +72,7 @@ test('one in-flight delivery per Bot and sanitized error response',async()=>{
   const gate=new Promise((_,reject)=>{rejectSend=reject})
   const {read,calls}=fixture({send:()=>gate})
   activate(host,(...args)=>args[0]==='agent'&&args[1]==='list'?{agents:[]}:read(...args),
-    {bindings:()=>[],events:()=>[]})
+    {bindings:()=>[],events:()=>[]},fallback)
   await handlers['board.read']()
   const first=handlers['board.send'](message)
   await assert.rejects(handlers['board.send'](message),/in progress/)
