@@ -106,7 +106,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     prefs=readOrganizationPrefs(prefs)
     const teams=organizationTeams(config,prefs)
     const bots=botRows(rows,prefs,{teams,roles:config.roles})
-    return {prefs,teams,bots,rows,roles:config.roles,units:config.units,schemaRevision:config.schemaRevision,
+    return {prefs,teams,bots,rows,roles:config.roles,units:config.units,planning:config.planning,schemaRevision:config.schemaRevision,
       tree:reportingTree(bots,config.roles,prefs.reporting,config.units,prefs.autoOwner)}
   }
   async function currentOrganization(withSchema=false) {

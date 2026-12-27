@@ -1,4 +1,7 @@
 {
+  "draftHelper": "Bot para a proposta (opcional)",
+  "draftAutomatic": "Automático",
+  "draftHelperUnavailable": "Indisponível · {name}",
   "draftTitle": "Configurar com agente",
   "draftResume": "Ver proposta",
   "draftClose": "Fechar configuração",
@@ -34,7 +37,7 @@
   "draftBusy": "Atualizando proposta…",
   "draftFailed": "Não foi possível confirmar o resultado. Confira o status e o organograma antes de tentar novamente.",
   "draftInvalid": "Proposta inválida ou desatualizada. Descarte a proposta e solicite outra.",
-  "draftUnavailable": "Nenhum Bot ativo. Reative um Bot no Orca e atualize o painel.",
+  "draftUnavailable": "Nenhum Bot disponível. Verifique se pelo menos um Bot ativo tem um nome exclusivo no Orca e atualize o painel.",
   "draftApplied": "Alterações selecionadas aplicadas no Pulse.",
   "editReporting": "Editar estrutura",
   "finishReporting": "Concluir",

@@ -4,7 +4,7 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
   const description = $('draftDescription'), tree = $('draftTree')
   const request = $('draftRequest')
   let showTree = true
-  let busy = '', failed = false, currentId, chosen, notice = ''
+  let busy = '', failed = false, currentId, chosen = '', notice = ''
   const guided = value => ['organization','reporting','departments'].includes(value)
 
   function preview(items) {
@@ -30,18 +30,15 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
       showTree = true
       notice = ''
     }
-    // Only recommend once. Losing a recipient must never redirect a request.
-    if (chosen && (!bots.has(chosen) || bots.get(chosen).paused)) chosen = ''
     if (!dialog.open) return
 
-    const active = [...bots.values()].filter(b=>!b.paused)
+    const names = new Map()
+    for (const {name} of bots.values()) names.set(name,(names.get(name)||0)+1)
+    const active = [...bots.values()].filter(b=>!b.paused && names.get(b.name)===1)
     const choose = !draft && !failed
     const text = draft ? guided(draft.mode) : !!description.value.trim()
-    if (choose && chosen===undefined) {
-      const name = data.planning?.names?.[data.planning.coordinator]
-      const matches = active.filter(b=>b.name===name)
-      chosen = matches.length===1 ? matches[0].id : active.length===1 ? active[0].id : ''
-    }
+    // Keep a lost recipient distinct from automatic routing.
+    const unavailable = chosen && !active.some(b=>b.id===chosen)
     const ready = draft?.state==='ready' && Array.isArray(draft.rows)
     const changes = ready ? draft.rows : []
     const stale = draft && (draft.state==='invalid' || draft.state==='ready' && (!ready ||
@@ -50,12 +47,15 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
         (!bots.has(row.id) || typeof row.parent==='string' && !bots.has(row.parent)))))
     const blocked = !!(busy || data.error || failed)
     $('draftChoose').hidden = $('draftStart').hidden = !choose
-    if (choose) setOptions('draftBot',option('',t('chooseBot'))+active.map(b=>option(b.id,b.name)).join(''),chosen)
+    if (choose) {
+      const missing = unavailable ? option(chosen,t('draftHelperUnavailable',{name:reportName(chosen)}),true) : ''
+      setOptions('draftBot',option('',t('draftAutomatic'))+missing+active.map(b=>option(b.id,b.name)).join(''),chosen)
+    }
     picker.disabled = blocked || !active.length
     description.disabled = blocked
     description.placeholder = t('draftExample')
     $('draftCount').textContent = description.value.length+' / 4000'
-    $('draftStart').disabled = blocked || !chosen || description.value.length>4000
+    $('draftStart').disabled = blocked || !active.length || unavailable || description.value.length>4000
     request.hidden = !draft || !text
     if (!request.hidden) {
       request.querySelector('summary').textContent = t('draftRequest')
@@ -136,7 +136,7 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
     const draft = context().data.organizationDraft
     if (op==='start') {
       if ($('draftStart').disabled) return
-      input.botId = chosen
+      if (chosen) input.botId = chosen
       if (description.value.trim()) Object.assign(input,{mode:'organization',description:description.value.trim()})
     }
     if (op==='apply' || op==='discard') input.draftId = currentId
@@ -156,7 +156,7 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
       }
       if ((op==='apply' || op==='discard') && !result) {
         description.value = revise ? draft.description : ''
-        if (revise) chosen = draft.botId
+        if (revise) chosen = draft.automatic ? '' : draft.botId
         else if (op==='discard' || guided(draft.mode)) dialog.close()
       }
     } catch {
@@ -172,10 +172,11 @@ export function organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,re
 
   $('organizationSetup').onclick = () => {
     notice = ''
+    if (!context().data.organizationDraft) chosen = ''
     selected.clear()
     dialog.showModal()
     render()
-    if (!$('draftChoose').hidden && !picker.disabled) picker.focus()
+    if (!$('draftChoose').hidden && !picker.disabled) description.focus()
   }
   $('draftClose').onclick = () => dialog.close()
   picker.onchange = () => { chosen = picker.value; render() }

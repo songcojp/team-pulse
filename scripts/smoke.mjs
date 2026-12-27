@@ -930,9 +930,11 @@ try {
     }
     if(name==='board.organizationDraft') {
       if(input.op==='start') {
-        assert.equal(input.botId,'02')
+        const automatic=input.mode==='organization'
+        if(automatic)assert.equal(Object.hasOwn(input,'botId'),false)
+        else assert.equal(input.botId,'02')
         starts++
-        draft={id:'draft'+starts,state:'pending',botId:input.botId,mode:input.mode,description:input.description,
+        draft={id:'draft'+starts,state:'pending',botId:input.botId ?? '02',automatic,mode:input.mode,description:input.description,
           profileEdit:input.mode==='organization'}
       } else if(input.op==='discard') {
         assert.equal(input.draftId,draft.id)
@@ -1078,8 +1080,22 @@ try {
   }
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   assert.deepEqual(errors,[])
+  const beforeAutomatic=starts
   await click('#organizationSetup')
-  await select('#draftBot','02')
+  assert.equal(await page.inputValue('#draftBot'),'')
+  assert.equal(starts,beforeAutomatic)
+  if(width===400) {
+    await select('#draftBot','02')
+    board.bots=publicBots.map(bot=>bot.id==='02'?{...bot,paused:true}:bot)
+    await page.evaluate(()=>pulse.refresh())
+    assert.equal(await page.inputValue('#draftBot'),'02')
+    assert.ok(await page.locator('#draftStart').isDisabled())
+    assert.equal(starts,beforeAutomatic)
+    await select('#draftBot','')
+    assert.ok(await page.locator('#draftStart').isEnabled())
+    board.bots=publicBots
+    await page.evaluate(()=>pulse.refresh())
+  }
   await page.fill('#draftDescription','   ')
   assert.ok(await page.locator('#draftStart').isEnabled())
   await page.fill('#draftDescription','  10 reports to 02.  ')
@@ -1089,11 +1105,12 @@ try {
   await page.locator('#draftTree').waitFor()
   assert.equal(draft.description,'10 reports to 02.')
   assert.equal(draft.mode,'organization')
+  assert.equal(draft.automatic,true)
   assert.ok(await page.locator('#draftApply').isDisabled())
   await click('#draftRevise')
   await page.locator('#draftDescription').waitFor()
   assert.equal(await page.inputValue('#draftDescription'),'10 reports to 02.')
-  assert.equal(await page.inputValue('#draftBot'),'02')
+  assert.equal(await page.inputValue('#draftBot'),'')
   assert.equal(draft,null)
   await page.fill('#draftDescription','Create Mobile <Lab> under Engineering, move 10 there and have 10 report to 02.')
   await click('#draftStart')

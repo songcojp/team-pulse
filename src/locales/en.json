@@ -1,4 +1,7 @@
 {
+  "draftHelper": "Helper Bot (optional)",
+  "draftAutomatic": "Automatic",
+  "draftHelperUnavailable": "Unavailable · {name}",
   "draftTitle": "Agent setup",
   "draftResume": "Review proposal",
   "draftClose": "Close setup",
@@ -34,7 +37,7 @@
   "draftBusy": "Updating proposal…",
   "draftFailed": "Could not confirm the result. Check the status and review the chart before trying again.",
   "draftInvalid": "The proposal is invalid or out of date. Discard it and request a new one.",
-  "draftUnavailable": "No active Bot available. Resume a Bot in Orca and refresh the board.",
+  "draftUnavailable": "No helper available. Make sure an active Bot has a unique name in Orca, then refresh the board.",
   "draftApplied": "Selected changes applied in Pulse.",
   "editReporting": "Edit structure",
   "finishReporting": "Done editing",

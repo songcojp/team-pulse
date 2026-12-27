@@ -132,7 +132,7 @@ test('Agent Setup validates and saves the organization schema through the runnin
       {id:'two',name:'Two',team:'team'},
       {id:'away',name:'Unavailable',team:'team',reportsTo:'two'}
     ]},
-    projects:{version:1,rules:[]},routing:{version:1,models:[],allow:{}},preferences:{version:1}
+    projects:{version:1,rules:[],coordinator:'one'},routing:{version:1,models:[],allow:{}},preferences:{version:1}
   }
   for(const [key,value] of Object.entries(original))writeFileSync(join(external,key+'.json'),JSON.stringify(value))
   cli('link',external)
@@ -145,6 +145,7 @@ test('Agent Setup validates and saves the organization schema through the runnin
       case 'terminal create':return {terminal:{handle:'term_test'}}
       case 'terminal close':return {}
       case 'orchestration send':
+        assert.equal(args[args.indexOf('--to')+1],`bot:${roster[0].id}`)
         assert.match(args.at(-1).stdin,/Use the team-pulse-schema skill instructions/)
         return {}
       case 'bot chats':return {bot:roster[0].name,chats:[{id:chatId}]}
@@ -155,8 +156,10 @@ test('Agent Setup validates and saves the organization schema through the runnin
   },{roster,metadata:{organizationChat:()=>chatId}})
   await run('read')
   const draft=async rows=>{
-    const pending=await run('organizationDraft',{op:'start',botId:roster[0].id,description:'Change the organization'})
+    const pending=await run('organizationDraft',{op:'start',description:'Change the organization'})
     assert.equal(pending.state,'pending')
+    assert.equal(pending.automatic,true)
+    assert.equal(pending.botId,roster[0].id)
     reply={version:1,mode:'organization',token:pending.id,rows:rows.map(row=>({...row,reason:'Requested change'}))}
     return run('organizationDraft',{op:'refresh'})
   }

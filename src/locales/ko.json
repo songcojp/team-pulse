@@ -1,4 +1,7 @@
 {
+  "draftHelper": "제안을 작성할 Bot (선택 사항)",
+  "draftAutomatic": "자동 선택",
+  "draftHelperUnavailable": "사용 불가 · {name}",
   "draftTitle": "에이전트로 설정",
   "draftResume": "조직 제안 보기",
   "draftClose": "조직 설정 닫기",
@@ -34,7 +37,7 @@
   "draftBusy": "제안 업데이트 중…",
   "draftFailed": "결과를 확인하지 못했습니다. 상태와 조직도를 확인한 후 다시 시도하세요.",
   "draftInvalid": "제안이 유효하지 않거나 오래되었습니다. 폐기한 후 다시 요청하세요.",
-  "draftUnavailable": "활성 Bot이 없습니다. Orca에서 Bot을 재개하고 보드를 새로 고치세요.",
+  "draftUnavailable": "제안을 요청할 수 있는 Bot이 없습니다. Orca에서 이름이 중복되지 않는 Bot을 하나 이상 실행한 후 보드를 새로 고치세요.",
   "draftApplied": "선택한 변경 사항을 Pulse에 적용했습니다.",
   "editReporting": "조직 편집",
   "finishReporting": "편집 완료",

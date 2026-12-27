@@ -1,4 +1,7 @@
 {
+  "draftHelper": "Bot für den Vorschlag (optional)",
+  "draftAutomatic": "Automatisch",
+  "draftHelperUnavailable": "Nicht verfügbar · {name}",
   "draftTitle": "Mit Agent einrichten",
   "draftResume": "Vorschlag prüfen",
   "draftClose": "Einrichtung schließen",
@@ -34,7 +37,7 @@
   "draftBusy": "Vorschlag wird aktualisiert…",
   "draftFailed": "Ergebnis unbestätigt. Prüfe vor einem erneuten Versuch den Status und das Organigramm.",
   "draftInvalid": "Der Vorschlag ist ungültig oder veraltet. Verwirf ihn und fordere einen neuen an.",
-  "draftUnavailable": "Kein aktiver Bot verfügbar. Aktiviere einen Bot in Orca und aktualisiere das Dashboard.",
+  "draftUnavailable": "Kein Bot verfügbar. Stelle sicher, dass mindestens ein aktiver Bot in Orca einen eindeutigen Namen hat, und aktualisiere das Dashboard.",
   "draftApplied": "Die ausgewählten Änderungen wurden in Pulse übernommen.",
   "editReporting": "Struktur bearbeiten",
   "finishReporting": "Fertig",
