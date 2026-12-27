@@ -28,13 +28,13 @@ function partition(children, columns) {
 
 export function reportLayout(ids, parents, maxColumns, units = []) {
   // These extra anchors are visual only. Keep real direct reports intact for edits.
-  const nodes = new Map(ids.map(id => [id,{id,parent:parents.get(id),children:[],size:1,count:1}]))
+  const nodes = new Map(ids.map(id => [id,{id,parent:parents.get(id),children:[],size:1,headcount:1}]))
   for (const unit of units) {
-    nodes.set(unit.id,{id:unit.id,parent:unit.parent,unit,children:[],size:1,count:0})
+    nodes.set(unit.id,{id:unit.id,parent:unit.parent,unit,children:[],size:1,headcount:0})
     for (const id of unit.members) if (nodes.has(id)) nodes.get(id).parent = unit.id
   }
-  const owner = {id:null,children:[],size:0}
-  const unassigned = {id:undefined,children:[],size:0}
+  const owner = {id:null,children:[],size:0,headcount:0}
+  const unassigned = {id:undefined,children:[],size:0,headcount:0}
   for (const node of nodes.values()) {
     const {parent} = node
     const root = parent === null ? owner : nodes.get(parent) || unassigned
@@ -50,7 +50,8 @@ export function reportLayout(ids, parents, maxColumns, units = []) {
   for (const n of ordered) ordered.push(...n.children)
   for (const n of ordered.reverse()) for (const child of n.children) {
     n.size += child.size
-    if (n.unit) n.count += child.count
+    // Managers pass their entire reporting subtree up to the enclosing group.
+    n.headcount += child.headcount
   }
   const columns = Math.min(maxColumns,Math.max(roots.length,Math.ceil(Math.sqrt(nodes.size*1.7))))
   const width = pitch*columns+2*inset
@@ -65,7 +66,7 @@ export function reportLayout(ids, parents, maxColumns, units = []) {
     const centered = root && !(grouped && n.children.length===1)
     const p = {x:centered ? inset+(col+span/2)*pitch-w/2 : lane+16+indent,
       y:top,w,h:root ? 48 : n.unit?.kind==='group' ? 42 : row,col:slot,lane,
-      count:n.unit ? n.count : n.children.length,unit:n.unit}
+      count:n.unit ? n.headcount : n.children.length,unit:n.unit}
     positions.set(n.id,p)
     const bottom = top+p.h
     let end = bottom

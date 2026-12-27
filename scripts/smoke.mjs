@@ -1110,6 +1110,8 @@ try {
     await waitEdge('14','31')
     assert.equal(await edge('department:unit:shared:product','31').count(),0)
     assert.equal(await page.locator('[data-unit="unit:shared"] .orgCount').textContent(),'3')
+    assert.equal(await page.locator('[data-unit="unit:projects"] .orgCount').textContent(),'7')
+    assert.equal(await page.locator('[data-unit="unit:studio"] .orgCount').textContent(),'14')
     await select('#reportMember','31')
     await select('#reportParent','02')
     await click('#applyReporting')
