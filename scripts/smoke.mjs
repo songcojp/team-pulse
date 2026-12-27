@@ -900,19 +900,23 @@ try {
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push('Network request')})
-  let prefs={}, rejectNext=false, draft=null, starts=0, applied
+  let prefs={}, rejectNext=false, draft=null, starts=0, applied, readsAfterSave=[]
   const useDemo=width===1440
   let reportingRoles=useDemo?demo.roles:[], units=[]
   const board={...fixture,events:[]}
   await page.exposeFunction('organizationHost',(name,input)=>{
     const roster=bots.map(bot=>({...bot,team:prefs.moves?.[bot.id]??bot.team}))
     const state={bots:roster,teams,prefs,roles:reportingRoles,units,tree:reportingTree(roster,reportingRoles,prefs.reporting,units)}
-    if(name==='board.read')return {...board,organization:organizationModel(state),organizationDraft:draft}
+    if(name==='board.read'){
+      if(applied?.includes('dept1'))readsAfterSave.push(input)
+      return {...board,organization:organizationModel(state),organizationDraft:draft}
+    }
     if(name==='board.organizationDraft') {
       if(input.op==='start') {
         assert.equal(input.botId,'02')
         starts++
-        draft={id:'draft'+starts,state:'pending',botId:input.botId,mode:input.mode,description:input.description}
+        draft={id:'draft'+starts,state:'pending',botId:input.botId,mode:input.mode,description:input.description,
+          profileEdit:input.mode==='organization'}
       } else if(input.op==='discard') {
         assert.equal(input.draftId,draft.id)
         draft=null
@@ -1082,10 +1086,12 @@ try {
   assert.equal(await page.locator('#draftRows input').count(),0)
   assert.match(await page.locator('#draftRows').textContent(),/Mobile <Lab>/)
   assert.ok(await page.locator('#draftDialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  assert.equal(await page.locator('#draftApply').textContent(),words[width===1440?'en':'zh-CN'].save)
   await page.locator('#draftAll').check()
   await click('#draftApply')
   await page.locator('#draftDialog').waitFor({state:'hidden'})
   assert.deepEqual(applied,['dept1','10'])
+  assert.ok(readsAfterSave.some(read=>read.reuseRoster===false))
   // Synthetic reporting groups never add people, change managers or receive events.
   const profile=readFiles('examples/demo')
   const parents={'00':null,'01':'00','02':'00','03':'00','04':'03','05':'00'}

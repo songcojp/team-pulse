@@ -5,6 +5,10 @@ import {readFile,writeFile,mkdir,copyFile,readdir,lstat} from 'node:fs/promises'
 import {join} from 'node:path'
 
 const text = path => readFile(path,'utf8')
+const instructions=await text('.agents/skills/team-pulse-schema/references/agent-setup.md')
+await writeFile('worker/agent-setup-instructions.mjs',
+  '// Generated from the team-pulse-schema skill by scripts/build.mjs.\n'+
+  'export const setupInstructions='+JSON.stringify(instructions.trim())+'\n')
 // Ship static validators so the worker needs neither npm nor runtime code generation.
 const schemas=['organization','organization-proposal'].map(name=>'schemas/'+name+'.schema.json')
 const ajv=new Ajv({code:{source:true,esm:true},ownProperties:true})
@@ -45,7 +49,7 @@ for(const path of media){
 }
 const dest='dist/pulse'
 for (const path of ['schemas','worker','panel','docs','scripts','examples/demo']) await mkdir(join(dest,path),{recursive:true})
-const manifest=[...schemas,'worker/validators.mjs','worker/organization-text.mjs','orca-plugin.json','worker/profile.mjs','scripts/profile.mjs','worker/languages.mjs','worker/index.mjs','worker/data.mjs','worker/local.mjs','worker/routes.mjs','worker/delivery.mjs','worker/command.mjs','worker/work.mjs','worker/organization.mjs','worker/organization-draft.mjs','Team.teampulse','LICENSE','README.zh-CN.md','panel/index.html','panel/board.html',...['organization','projects','routing','preferences'].map(key=>'examples/demo/'+key+'.json'),...media,'THIRD_PARTY_NOTICES.txt','README.md']
+const manifest=[...schemas,'worker/agent-setup-instructions.mjs','worker/paths.mjs','worker/portable.mjs','worker/validators.mjs','worker/organization-text.mjs','worker/organization-profile.mjs','orca-plugin.json','worker/profile.mjs','scripts/profile.mjs','worker/languages.mjs','worker/index.mjs','worker/data.mjs','worker/local.mjs','worker/routes.mjs','worker/delivery.mjs','worker/command.mjs','worker/work.mjs','worker/organization.mjs','worker/organization-draft.mjs','Team.teampulse','LICENSE','README.zh-CN.md','panel/index.html','panel/board.html',...['organization','projects','routing','preferences'].map(key=>'examples/demo/'+key+'.json'),...media,'THIRD_PARTY_NOTICES.txt','README.md']
 const allowed=new Set([...manifest,'schemas','worker','docs','panel','scripts','examples','examples/demo'])
 for(const path of await readdir(dest,{recursive:true})){
   if(!allowed.has(path.replaceAll('\\','/')) || (await lstat(join(dest,path))).isSymbolicLink())

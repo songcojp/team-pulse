@@ -1,9 +1,10 @@
 import {join} from 'node:path'
-import {homedir} from 'node:os'
+import {existsSync,readdirSync} from 'node:fs'
+import {runtimePaths} from './paths.mjs'
 
 // Orca CLI does not expose configured model IDs or a metadata-only event feed.
 // Project only the necessary columns. A missing profile/schema disables the feature.
-export function localMetadata(root=appData()) {
+export function localMetadata(root=runtimePaths().data) {
   function query(path,sql,...args) {
     const {DatabaseSync}=process.getBuiltinModule('node:sqlite')
     const db=new DatabaseSync(join(root,path),{readOnly:true,allowExtension:false})
@@ -13,7 +14,19 @@ export function localMetadata(root=appData()) {
     } finally { db.close() }
   }
   function bindings(roster) {
-    const rows=query('profiles/local-default/profile-state.db',`
+    // Some Orca hosts use a single named profile or a flat data root.
+    // Never pick an arbitrary account when several profiles exist.
+    let path='profiles/local-default/profile-state.db'
+    if(!existsSync(join(root,path))){
+      if(existsSync(join(root,'profile-state.db')))path='profile-state.db'
+      else{
+        const options=readdirSync(join(root,'profiles'),{withFileTypes:true})
+          .filter(d=>d.isDirectory() && existsSync(join(root,'profiles',d.name,'profile-state.db')))
+        if(options.length!==1)throw Error('No unique Orca profile')
+        path=join('profiles',options[0].name,'profile-state.db')
+      }
+    }
+    const rows=query(path,`
       SELECT value ->> '$.id' AS id, value ->> '$.name' AS name,
         value ->> '$.agent' AS agent, value ->> '$.launch.model' AS model,
         value ->> '$.launch.options.effort' AS effort,
@@ -147,11 +160,6 @@ export function localMetadata(root=appData()) {
     })
   }
   return {bindings,events,sessionInfo,collaborations,organizationSignals,organizationChat,workload,reports}
-}
-function appData(){
-  if(process.platform==='win32') return join(process.env.APPDATA || join(homedir(),'AppData/Roaming'),'Orca')
-  if(process.platform==='darwin') return join(homedir(),'Library/Application Support/Orca')
-  return join(process.env.XDG_CONFIG_HOME || join(homedir(),'.config'),'Orca')
 }
 function eventType(type) {
   if(['handoff','dispatch'].includes(type)) return 'dispatch'

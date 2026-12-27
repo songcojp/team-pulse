@@ -7,6 +7,7 @@
   "draftExample": "Par exemple, créez l’équipe Mobile dans le service Ingénierie. Affectez-y 10 et 11 sous la responsabilité de 02.",
   "draftPrivacy": "Un nouveau chat Orca recevra la description, les noms, les postes et la structure actuelle, sans historique ni statistiques. Évitez les données sensibles.",
   "draftBatchReady": "Vérifiez l’organigramme et les changements proposés par {name}. Ils seront appliqués ensemble dans Pulse.",
+  "draftProfileReady": "Vérifiez les changements validés de {name}. Enregistrez pour mettre à jour le profil d’organisation de ce tableau.",
   "draftConfirmAll": "Je confirme tous les changements",
   "draftPreview": "Aperçu",
   "draftChanges": "Changements ({count})",

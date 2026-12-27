@@ -7,7 +7,7 @@ function createsCycle(parents,id,parent) {
   return false
 }
 
-export function reportingTree(bots,roles,overrides={},groups=[]) {
+export function reportingTree(bots,roles,overrides={},groups=[],autoOwner=false) {
   const ids=new Set(bots.map(b=>b.id))
   const byName=new Map()
   for(const bot of bots) byName.set(bot.name,byName.has(bot.name)?undefined:bot.id)
@@ -29,6 +29,9 @@ export function reportingTree(bots,roles,overrides={},groups=[]) {
   // An unresolved configured manager is still an assignment. A roster
   // outage or ambiguous name must not turn it into an initialization slot.
   const configured=new Set(roles.filter(r=>Object.hasOwn(r,'reportsTo')).map(r=>r.name))
+  if(autoOwner)for(const b of bots){
+    if(!configured.has(b.name) && !Object.hasOwn(overrides,b.id))attach(b.id,null)
+  }
   const reserved=bots.filter(b=>configured.has(b.name) && !parents.has(b.id) && !Object.hasOwn(overrides,b.id)).map(b=>b.id)
   const titles=Object.fromEntries(roles.filter(r=>r.title && roleIds.get(r.id)).map(r=>[roleIds.get(r.id),r.title]))
   const units=[]

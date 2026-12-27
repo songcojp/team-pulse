@@ -32,7 +32,7 @@ All screenshots use a fictional roster, simulated tasks and sample messages. The
 
 Use Orca Desktop **1.4.323 or newer**, with its local CLI available as `orca` on Windows. Windows is the verified platform. The packaged plugin needs no npm install.
 
-1. Extract the plugin ZIP to a permanent directory. Open a terminal in the directory containing `orca-plugin.json`.
+1. Extract the plugin ZIP anywhere. Open a terminal in the directory containing `orca-plugin.json`.
 2. Inspect the package and review its permissions before installing.
 
 ```sh
@@ -40,7 +40,7 @@ orca plugin inspect . --json
 orca plugin install . --json
 ```
 
-3. If prompted, review the approval request and follow the command printed by your local CLI. Select **Team Pulse** in the sidebar, or choose **+ → Team Pulse** in the tab bar. Use **Open dashboard** in the sidebar to register the packaged workspace before the first handoff.
+3. If prompted, review the approval request and follow the command printed by your local CLI. Select **Team Pulse** in the sidebar, or choose **+ → Team Pulse** in the tab bar. The first handoff opens the dashboard if its workspace is missing. Development folders stay registered by path. Reload a development folder after moving it.
 
 The plugin ID stays `pulse`. New dashboards use `.teampulse`. Existing `.orcapulse` files still open. Dashboard files carry no chat data.
 
@@ -59,13 +59,15 @@ A delivery receipt only confirms submission. A tagged item with a completion not
 
 ## Team setup and languages
 
-On first use, local bots appear in **Ungrouped**. No naming convention is required. The planner recognizes names and specialties. Review every suggestion and assign unresolved steps manually. Agent choices come from observed local bindings. Verify model access before confirming a switch.
+Choose **System** or one of nine languages from the top bar. The sidebar and dashboard share the preference.
+
+On a fresh install with no team profile, local Bots start under the owner in **Ungrouped**. New Bots follow that default on refresh. Explicit edits, including unassigned members, survive refresh. Setup sends no messages. The planner recognizes names and specialties. Review every suggestion and assign unresolved steps manually. Agent choices come from observed local bindings. Verify model access before confirming a switch.
 
 Open **Edit structure** to place unassigned Bots under the owner without changing existing lines. Dragging a member to a manager saves the new reporting line immediately. Use the dropdowns to edit the manager and department together, then save. Selecting **Unassigned** removes a reporting line. Group labels cannot receive tasks.
 
 Choose **Agent setup** in the editor and select an active Bot. Try “Create Mobile under Engineering. Move 10 and 11 to Mobile and have both report to 02.” Omitted fields stay unchanged. Leave the description blank for suggestions based on roles and 30 days of dispatch and collaboration counts. You can accept those suggestions individually.
 
-Text requests send up to 4,000 characters, member names, titles and current structure to a new Orca chat. Check the chart and changes, then confirm the batch or revise the description. Only confirmation updates the local chart. The linked profile stays unchanged.
+Text requests use the Team Pulse schema skill. They send up to 4,000 characters, member names, titles and current structure to a new Orca chat. Review the proposal, confirm the batch, and select **Save**. Pulse validates and saves the edited organization in the board’s portable profile, then refreshes the chart. If you change the linked organization file or relink a profile, Pulse loads the linked organization again.
 
 From a Team Pulse checkout, invoke [`$team-pulse-schema`](.agents/skills/team-pulse-schema/SKILL.md) to edit the linked `organization.json` directly, validate the profile, and reload the board.
 
@@ -87,9 +89,24 @@ node scripts/profile.mjs status
 - `routing.json` lists model choices and allowed IDs by role, for example `{"version":1,"models":[{"id":"fast","label":"Fast","agent":"provider","model":"model-id","effort":"high"}],"allow":{"member-1":["fast"]}}`. Replace placeholders with valid local values. Effort is optional. Missing or empty permissions disable switching.
 - `preferences.json` sets defaults for `ownerName`, `language`, `theme` (`classic`, `paper`, `sage`, `dusk`, `dark`, `light`, `dark-bright` or `light-bright`), `showCompleted`, `tasksExpanded` and `chartCollapsed`. Existing local choices take precedence.
 
-The worker reloads linked files on refresh. If a linked file is invalid or missing, the board warns you and disables switching. The link lives in `%APPDATA%\Team Pulse\source.json` on Windows. Use `node scripts/profile.mjs export <new-directory>` to save only the four files, `import <directory>` to link a managed copy or `unlink` to return to generic defaults. Unlinking removes profile restrictions. Exports can contain private team data. Chats, goals and individual overrides stay in Orca.
+The worker reloads linked files on refresh. If the link breaks, the board keeps the last valid chart and disables agent switching. The default Windows link is `%APPDATA%\Team Pulse\source.json`. Use `node scripts/profile.mjs export <new-directory>` for just the four linked files, `import <directory>` for a managed copy or `unlink` to return to generic defaults. Unlinking removes profile restrictions.
 
-Choose **System** or one of nine languages from the top bar. The sidebar and dashboard share the preference.
+## Backup and migration
+
+Open the local 0.18.0 or newer dashboard once **before removing it**. On the same Orca profile, an empty Git or marketplace installation (`songcojp.pulse`) automatically copies the local setup (`local.pulse`). Existing destination data wins. Check your chart and Command history before retiring the old installation. Use only one copy for dispatch. Queued or in-flight steps from a transfer require manual review.
+
+Orca stores the active settings under `pulse.v2`. Team Pulse also keeps a private recovery file per installation in `team-pulse/recovery` under Orca’s data root, including custom `ORCA_USER_DATA_PATH` roots. This copy survives uninstall. It includes the last valid team profile, local edits, drafts, pins, preferences, goals and reviews. Bot accounts, actual conversations and Orca task databases stay in Orca. Keep these files private. Moving a backup to another machine does not recreate Bots or change their IDs.
+
+For an independent backup, use Node.js 24 from the extracted package. Choose a new file outside the installation. These examples back up the local copy and restore to the marketplace copy.
+
+```powershell
+node scripts/profile.mjs backup "$HOME\Team-Pulse.json" --local
+node scripts/profile.mjs restore "$HOME\Team-Pulse.json" --marketplace
+orca plugin restart songcojp.pulse
+node scripts/profile.mjs backup-status --marketplace
+```
+
+For an existing destination, use `--replace` only after checking the target. A pre-restore copy is saved first. If the destination changes before restart or the staged file is damaged, `backup-status` lists the skipped file under `skipped`. A restored profile works independently of the original directory. Run `link` again to resume external updates.
 
 English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Español · Français · Deutsch · Português (Brasil)
 
@@ -99,7 +116,7 @@ The language setting changes interface labels and suggested step text. Bot names
 
 This is a **trusted Node worker** running with your OS account. It uses Orca’s local CLI, opens workspaces and chats, reads agent status and stores preferences, dispatched goals, reports and review decisions in plugin storage. A confirmed agent change updates the bot’s real default. Requests sent to bots may go to the configured model provider.
 
-For data missing from the plugin API, Pulse reads the default local SQLite profile in read-only mode. It correlates workspace, chat, item and dispatch IDs and reads up to 1,600 characters of matching completion notes. It does not query message bodies from SQLite. The chat CLI may return text, which is discarded before sending history metadata to the panel. Schema changes or a different host profile may produce partial results. Treat live screenshots and logs as private.
+For data missing from the plugin API, Pulse reads local SQLite metadata under the active Orca data root in read-only mode. It correlates workspace, chat, item and dispatch IDs and reads up to 1,600 characters of matching completion notes. It does not query message bodies from SQLite. The chat CLI may return text, which is discarded before sending history metadata to the panel. Schema changes or an ambiguous profile may produce partial results. Treat live screenshots and logs as private.
 
 ## Build and test
 

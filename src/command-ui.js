@@ -92,7 +92,7 @@ export function commandUI({$,esc,t,pulse,act,editOwner,context}){
         const progress=Math.round(100*count/m.steps.length)
         const late=!m.closed && m.due && new Date(m.due+'T23:59:59')<new Date()
         return `<details data-mission="${esc(m.id)}" class="ccBox" ${expanded.has(m.id)||(!collapsed.has(m.id) && !index)?'open':''}>
-          <summary><strong class="flex">${esc(m.goal)}</strong><span class="ccId">${m.priority} · ${count}/${m.steps.length} · ${progress}%</span></summary>
+          <summary><strong class="flex">${esc(m.goal)}</strong><span class="ccId">${esc(m.priority)} · ${count}/${m.steps.length} · ${progress}%</span></summary>
           <div class="ccTrack"><div style="width:${progress}%"></div></div>
           <div class="row"><small class="flex">${m.closed?t('approved'):t('pendingReviews')+' '+review} · ${t('progress')}</small>
           <small style="color:var(--${late?'blocked':'sub'})">${late?t('overdue')+' ':''}${esc(m.due)}</small></div>

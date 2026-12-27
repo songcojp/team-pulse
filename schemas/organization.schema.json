@@ -146,8 +146,7 @@
       },
       "required": [
         "id",
-        "name",
-        "team"
+        "name"
       ]
     },
     "unit": {
