@@ -18,10 +18,12 @@ import {presets,bind} from './routes.mjs'
 
 const exec=promisify(execFile)
 function executable() {
-  const name=process.platform==='win32'?'orca.exe':'orca'
+  // The Linux package uses orca-ide; orca is also the GNOME screen reader.
+  const name={win32:'orca.exe',linux:'orca-ide'}[process.platform] ?? 'orca'
   const options=[
     process.env.ORCA_CLI_COMMAND,
     join(dirname(process.execPath),'resources','bin',name),
+    process.platform==='linux' && join(dirname(process.execPath),'resources','bin','orca'),
     join(dirname(process.execPath),'../Resources/bin',name),
     process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA,'Programs','Orca','resources','bin',name),
     '/Applications/Orca.app/Contents/Resources/bin/orca'
