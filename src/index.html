@@ -83,7 +83,7 @@ header{flex-wrap:wrap;gap:8px}
   font-size:12px;line-height:16px;font-weight:500
 }
 .title h2,#scope{font-size:14px;line-height:20px;font-weight:600;white-space:nowrap}
-:is(.title,#feedHeading) :focus-visible,.search:has(#search:focus){
+:is(.title,#graphBar,#feedHeading) :focus-visible,.search:has(#search:focus){
   outline:2px solid var(--mint);outline-offset:2px
 }
 .chartSummary,.chartName,#stats,.metric,.search,#taskDisplay{
@@ -307,32 +307,46 @@ header{flex-wrap:wrap;gap:8px}
 @keyframes particle{0%{offset-distance:0;opacity:0}10%,91%{opacity:1}100%{offset-distance:100%;opacity:0}}
 @keyframes ripple{0%{transform:scale(.7);opacity:0}15%{opacity:1}100%{transform:scale(2.4);opacity:0}}
 @keyframes ignite{0%,100%{opacity:0}15%{opacity:1}50%{opacity:.7}}
-#graphBar,.barStart,.barEnd,#hint,.lockPair{
+#graphBar,.barStart,.barEnd,.hintLine,.lockPair{
   display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-inline-size:0;max-inline-size:100%
 }
-#graphBar{padding:4px 10px}
+#graphBar{padding:8px 10px}
 .barStart,.controls,.lockPair{justify-content:flex-start;gap:4px}
 .barStart>*,.controls>*{flex:none}
 .barEnd{margin-inline-start:auto}
-.barEnd,.legend,#hint{justify-content:flex-end}
+.barEnd,.legend,.hintLine{justify-content:flex-end}
 .controls{flex-wrap:wrap;max-inline-size:100%}
 .lockPair{flex-wrap:nowrap;position:relative}
 .controls .icon{width:32px;min-height:32px}
 #zoomLock{width:var(--target);height:var(--target);color:var(--sub);flex:none}
-#zoomLock:focus-visible{outline-offset:2px}
 #zoomLock[aria-pressed=true]{background:var(--accent-soft,#193c40);color:var(--accent-text,#99ffe5);box-shadow:inset 0 0 0 1px var(--mint)}
 #zoomLock[aria-pressed=true] .unlocked,#zoomLock[aria-pressed=false] .locked{display:none}
 #lockTip{position:absolute;bottom:calc(100% + 6px);right:0;z-index:3;width:max-content;max-width:min(180px,70cqi);
   background:var(--card,#151e2b);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;pointer-events:none}
 #zoomLock:not(:hover,:focus-visible)+#lockTip{display:none}
 #zoomLevel{min-width:48px;font-size:12px;color:var(--secondary-text,#d4e2f5)}
-#fit{display:inline-flex;align-items:center;gap:5px;padding:0 8px;color:var(--secondary-text,#c9d9ed);font-size:12px}
+#fit{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 8px;color:var(--secondary-text,#c9d9ed);font-size:12px}
+:is(#zoomOut,#zoomLevel,#zoomIn,#fit,#zoomLock):disabled,
+:is(#zoomOut,#zoomLevel,#zoomIn,#fit,#zoomLock):disabled:is(:hover,:active){
+  opacity:1;cursor:not-allowed;color:var(--idle);
+  background:color-mix(in srgb,var(--bg) 65%,var(--panel,#101621));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rule,#253448) 55%,transparent)
+}
+:is(#zoomOut,#zoomIn,#zoomLock):disabled,
+:is(#zoomOut,#zoomIn,#zoomLock):disabled:is(:hover,:active){
+  color:color-mix(in srgb,var(--idle) 84%,var(--panel,#101621))
+}
 #preview{font-size:12px;min-height:32px;padding:0 10px}
 #preview.playing{background:var(--accent-fill,#86ffe5);color:var(--on-accent,#0c2426)}
 .legend{flex-wrap:wrap;gap:4px 8px;font-size:11px;color:var(--sub)}
 .key{white-space:nowrap}
 .key:before{background:var(--k);box-shadow:0 0 6px color-mix(in srgb,var(--k) 55%,transparent)}
-#hint{color:var(--sub);font-size:11px}
+#hint{
+  display:inline-grid;grid-template-columns:minmax(0,1fr);align-items:start;
+  min-inline-size:0;max-inline-size:100%;color:var(--sub);font-size:11px;text-align:end
+}
+#hint>.hintLine{grid-area:1/1}
+#hint>.hintReserve{visibility:hidden;pointer-events:none;user-select:none}
 summary{list-style:none;min-height:36px}
 summary::-webkit-details-marker{display:none}
 summary:after{content:"›";font-size:18px;color:var(--sub);line-height:1}
@@ -388,10 +402,10 @@ details[open]>summary:after{transform:rotate(90deg)}
 #modelPopup .modelPair{justify-content:space-between;height:auto;min-height:22px;white-space:normal}
 #modelPopup p{padding:2px 4px 6px;color:var(--text)}
 .binding{display:inline-flex;align-items:center;min-inline-size:0;max-inline-size:100%;color:var(--sub);
-  font-size:12px;line-height:16px;white-space:nowrap;vertical-align:middle}
+  font-size:12px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:middle}
 .binding>span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
-.binding .modelName{flex-shrink:0;max-inline-size:75%}
-.binding .modelName:only-child{max-inline-size:100%}
+.binding .agentName{flex-shrink:100000;min-inline-size:1ch}
+.binding .modelName{flex-shrink:1}
 .binding i{margin-inline:4px;font-style:normal;flex:none}
 article .meta{flex-wrap:nowrap}
 article .meta .cut{min-width:min(17%,84px)}
@@ -417,8 +431,9 @@ article .meta time{white-space:nowrap}
 @media(pointer:coarse){
   #chart,#feed{--target:44px}
   .chartSummary{column-gap:4px}
-  .metric,#taskDisplay button{min-width:44px}
-  #graphBar :is(button,select),#team{min-height:var(--target)}
+  .metric,#graphBar :is(button,select),#feedHeading :is(button,select,.switch),#team{
+    min-width:44px;min-height:44px
+  }
   .controls .icon{width:var(--target)}
 }
 #list .task:before{content:"";display:inline-block;width:6px;height:6px;margin:0 9px 2px 2px;
@@ -930,7 +945,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
           <span class="key" style="--k:var(--collaboration)" data-i18n="collaboration"></span>
           <span class="key" style="--k:var(--message)" data-i18n="message"></span>
         </div>
-        <span id="hint"></span>
+        <span id="hint" role="status"></span>
         </div>
       </div>
       <span class="sr" role="status" id="flowStatus"></span>

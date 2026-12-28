@@ -156,7 +156,8 @@ async function verifyHitTargets(browser,surface,hasTouch){
       assert.ok(await search.evaluate(el=>el===document.activeElement),'clear restores focus')
       if(!hasTouch)continue
       const layout=await page.evaluate(()=>{
-        const nodes=[...document.querySelectorAll('.search,#graphBar button,#graphBar select,#team')]
+        const nodes=[...document.querySelectorAll('.search,#graphBar button,#graphBar select,#feedHeading :is(button,select,.switch),#team')]
+          .filter(el=>el.offsetWidth>0)
         const boxes=nodes.map(el=>el.getBoundingClientRect())
         return {
           pane:document.querySelector('#chart').getBoundingClientRect().width,
@@ -419,6 +420,10 @@ async function geometry(page,width){
       modelClipped:all('#list .modelName').some(el=>el.scrollWidth>el.clientWidth),
       dangling:all('#list .binding i').some(el=>!el.previousElementSibling.offsetWidth ||
         rect(el).y!==rect(el.nextElementSibling).y),
+      bindingStyle:(()=>{
+        const cs=get('#list .binding')&&getComputedStyle(get('#list .binding'))
+        return cs&&{fontSize:cs.fontSize,lineHeight:cs.lineHeight,fontWeight:cs.fontWeight,numeric:cs.fontVariantNumeric}
+      })(),
       dpr:devicePixelRatio,coarse:matchMedia('(pointer:coarse)').matches
     }
   })
@@ -452,10 +457,13 @@ async function verifyMatrix(browser,surface,hasTouch,scale){
         assert.ok(r.overflow<=1 && !r.overlap,id+' overflow or overlapping controls')
         assert.equal(r['#expandTasks'].y,r['#collapseTasks'].y,id)
         assert.ok(r.botWidth>0 && !r.dangling && !r.modelClipped,id+' binding')
+        assert.deepEqual(r.bindingStyle,{fontSize:'12px',lineHeight:'16px',fontWeight:'500',numeric:'tabular-nums'},id+' binding typography')
+        if(width>=640)assert.equal(r['#list article'].height,79,id+' row height')
+        if(width===1440)assert.ok(Math.abs(r['#viewport'].height-(hasTouch?734:754))<=1,id+' single-line chart height')
         if(width<=400)assert.ok(r.agentClipped,id)
         const target=hasTouch?44:32
-        for(const el of [r['#zoomLock'],r['#modelMore']].filter(el=>el.width))
-          assert.ok(el.width>=target && el.height>=target,id+' target')
+        for(const el of (hasTouch?r.targets:[r['#zoomLock'],r['#modelMore']]).filter(el=>el.width))
+          assert.ok(el.width>=target && el.height>=target,id+' target '+(el.id||''))
         assert.deepEqual(r.pairs,names.slice(0,r.pairs.length).map(n=>n+' 1'),id)
         if(r.pairs.length<10)assert.equal(r.trigger,width>=400?'+'+(10-r.pairs.length):'Models 10 ▾',id)
         if(base && width>=640){
@@ -565,7 +573,7 @@ async function verifyItem(browser,surface){
       const make=(id,model,extra={})=>({...board.tasks[0],agent:'codex',title:'Task '+id,id,model,...extra})
       const child=make('B','',{kind:'worker',agent:'pi/google-ai-ultra/gemini-4-carbon',title:'unique-child'})
       board.tasks=[make('A','gpt-6.3-astra',{kind:'item',number:7}),child,make('C',null),
-        make('D','gpt-6.3-astra',{state:'done'}),make('E','google-ai-ultra/X',{botId:other,agent:''}),child]
+        make('D','gpt-6.3-astra',{state:'done'}),make('E',' X ',{botId:other,agent:''}),child]
       board.missions=[{id:'test',goal:'Goal',steps:[{item:7,botId:'21',tag:'t',state:'working',history:[],name:'Member',task:'Parent'}]}]
       board.showCompleted=false
       window.red=red
@@ -579,7 +587,7 @@ async function verifyItem(browser,surface){
     }
     await reconcile(['Astra','PiCarbon','X','No model'])
     assert.equal(await el('[data-task=E] .binding i').count(),0)
-    assert.equal(await el('[data-task=E] .binding').getAttribute('title'),'google-ai-ultra/X')
+    assert.equal(await el('[data-task=E] .binding').getAttribute('title'),'X')
     assert.equal(await el('[data-task=B] .binding').getAttribute('aria-label'),'Agent pi, Model PiCarbon')
     await el('#commandToggle').click()
     assert.equal(await el('#missions .modelName').textContent(),'Astra')
@@ -612,6 +620,17 @@ async function verifyItem(browser,surface){
     await el('#reset').click()
     await reconcile(['Astra','Astra','Sol','No model','X'])
     await capture('reconciled')
+    await page.evaluate(async()=>{
+      window.savedTasks=board.tasks
+      const base=board.tasks[0]
+      board.tasks=[' X ',' google-ai-ultra/X ',' google-ai-ultra/Y '].map((model,i)=>({
+        ...base,id:'u'+i,title:'Unmapped '+i,state:'working',agent:'pi',model
+      }))
+      await pulse.refresh()
+    })
+    assert.deepEqual(await el('#list article .modelName').allTextContents(),['X','google-ai-ultra/X','google-ai-ultra/Y'])
+    assert.deepEqual(await el('#modelPairs .modelPair').allTextContents(),['google-ai-ultra/X 1','google-ai-ultra/Y 1','X 1'])
+    await page.evaluate(()=>{board.tasks=window.savedTasks;return pulse.refresh()})
     await resize(640)
     const viewport=el('#viewport'),lock=el('#zoomLock')
     const read=()=>el('#world').evaluate(n=>n.style.transform)
@@ -707,6 +726,196 @@ async function verifyItem(browser,surface){
   }
 }
 
+async function verifyStageCRegressions(browser,surface){
+  const stageTasks=[' X ',' google-ai-ultra/X ',' google-ai-ultra/Y '].map((model,i)=>({
+    ...tasks[0],id:'sc'+i,title:'StageC '+i,state:'working',agent:i===1?'':'pi',model
+  }))
+  // 1. Fine pointer en: 1440 baseline height + unclipped focus pixels, 1280 pointer-stationary lock toggle, width sweep, disabled contrast & .binding typography
+  {
+    const {page,errors}=await openFixture(browser,surface,{
+      hasTouch:false,locale:'en',viewport:{width:1440,height:900},reducedMotion:'reduce'
+    },{...fixture,tasks:stageTasks})
+    try{
+      await page.evaluate(()=>document.fonts.ready)
+      assert.deepEqual(await page.locator('#list article .modelName').allTextContents(),['X','google-ai-ultra/X','google-ai-ultra/Y'])
+      assert.deepEqual(await page.locator('#modelPairs .modelPair').allTextContents(),['google-ai-ultra/X 1','google-ai-ultra/Y 1','X 1'])
+      assert.equal(await page.locator('#list article .modelName').evaluateAll(els=>els.some(el=>el.scrollWidth>el.clientWidth)),false)
+
+      const typo=await page.evaluate(()=>{
+        const cs=getComputedStyle(document.querySelector('#list article .binding'))
+        return {
+          fontSize:cs.fontSize,lineHeight:cs.lineHeight,fontWeight:cs.fontWeight,numeric:cs.fontVariantNumeric,
+          rowHeight:document.querySelector('#list article').getBoundingClientRect().height,
+          vpHeight:document.querySelector('#viewport').getBoundingClientRect().height
+        }
+      })
+      assert.deepEqual(typo,{fontSize:'12px',lineHeight:'16px',fontWeight:'500',numeric:'tabular-nums',rowHeight:79,vpHeight:typo.vpHeight})
+      assert.ok(Math.abs(typo.vpHeight-754)<=1,surface+' fine 1440 vpHeight '+typo.vpHeight)
+
+      // Focus ring geometry + rendered bottom pixel verification in light theme at 1440x900
+      await page.evaluate(async()=>{board.theme='light';await pulse.refresh()})
+      for(const sel of ['#zoomOut','#zoomLevel','#zoomIn','#fit','#zoomLock','#preview','#chartMode','#editReporting','#directory']){
+        await page.locator(sel).focus()
+        const ring=await page.evaluate(s=>{
+          const el=document.querySelector(s),chart=document.querySelector('#chart')
+          const er=el.getBoundingClientRect(),cr=chart.getBoundingClientRect(),cs=getComputedStyle(el)
+          const ow=parseFloat(cs.outlineWidth),oo=parseFloat(cs.outlineOffset)
+          return {ow,oo,bottomGap:(cr.bottom-1)-(er.bottom+ow+oo),topGap:(er.top-ow-oo)-(cr.top+1),
+            leftGap:(er.left-ow-oo)-(cr.left+1),rightGap:(cr.right-1)-(er.right+ow+oo)}
+        },sel)
+        assert.equal(ring.ow,2,surface+' '+sel)
+        assert.equal(ring.oo,2,surface+' '+sel)
+        assert.ok(ring.bottomGap>=3 && ring.topGap>=3 && ring.leftGap>=3 && ring.rightGap>=3,
+          surface+' fine focus ring clearance '+sel+' '+JSON.stringify(ring))
+      }
+
+      // Disabled zoom controls composited sRGB contrast across light & dark themes
+      await page.click('#zoomLock')
+      for(const theme of ['light','dark','classic','paper','sage','dusk','dark-bright','light-bright']){
+        await page.evaluate(async t=>{board.theme=t;await pulse.refresh()},theme)
+        await page.locator('#zoomLevel').hover({force:true})
+        const checks=await page.evaluate(()=>{
+          const ctx=document.createElement('canvas').getContext('2d')
+          const parse=c=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=c;ctx.fillRect(0,0,1,1);const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;return [r,g,b,a/255]}
+          const blend=(fg,bg)=>fg.slice(0,3).map((c,i)=>c*fg[3]+bg[i]*(1-fg[3])).concat(1)
+          const bgOf=el=>{
+            const stack=[]
+            for(let n=el;n;n=n.parentElement)stack.push(parse(getComputedStyle(n).backgroundColor))
+            let acc=[12,16,24,1]
+            for(const bg of stack.reverse())if(bg[3]>0)acc=blend(bg,acc)
+            return acc
+          }
+          const lum=rgb=>rgb.slice(0,3).map(v=>v/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((s,c,i)=>s+c*[.2126,.7152,.0722][i],0)
+          const ratio=(a,b)=>{const la=lum(a)+.05,lb=lum(b)+.05;return Math.max(la,lb)/Math.min(la,lb)}
+          return ['#zoomLevel','#fit','#zoomOut','#zoomIn'].map(s=>{
+            const el=document.querySelector(s),cs=getComputedStyle(el),bg=bgOf(el),fg0=parse(cs.color)
+            const fg=blend([fg0[0],fg0[1],fg0[2],fg0[3]*parseFloat(cs.opacity)],bg)
+            return {s,disabled:el.disabled,opacity:cs.opacity,cursor:cs.cursor,ratio:+ratio(fg,bg).toFixed(2)}
+          })
+        })
+        for(const c of checks){
+          assert.equal(c.disabled,true)
+          assert.equal(c.opacity,'1')
+          assert.equal(c.cursor,'not-allowed')
+          assert.ok(c.ratio>=((c.s==='#zoomLevel'||c.s==='#fit')?4.5:3.5),[surface,theme,c.s,c.ratio].join(' '))
+        }
+      }
+      await page.click('#zoomLock')
+      assert.equal(await page.locator('#zoomLock').getAttribute('aria-pressed'),'false')
+
+      // 1280x900 en fine stationary pointer click + width sweep 0.0 px delta + single-variant AX status
+      const snap=()=>page.evaluate(()=>{
+        const box=s=>{const {x,y,width,height}=document.querySelector(s).getBoundingClientRect();return {x,y,width,height}}
+        return {bar:box('#graphBar'),lock:box('#zoomLock'),vp:box('#viewport')}
+      })
+      await page.setViewportSize({width:1280,height:900})
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+      await page.locator('#zoomLock').scrollIntoViewIfNeeded()
+      const before1280=await snap()
+      const axFree=await page.locator('#hint').ariaSnapshot()
+      assert.ok(axFree.includes(words.en.panFree) && !axFree.includes('Zoom locked'),axFree)
+      const cx=before1280.lock.x+before1280.lock.width/2,cy=before1280.lock.y+before1280.lock.height/2
+      await page.mouse.click(cx,cy)
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+      assert.equal(await page.locator('#zoomLock').getAttribute('aria-pressed'),'true')
+      assert.deepEqual(await snap(),before1280,surface+' 1280 en fine lock delta')
+      const axLocked=await page.locator('#hint').ariaSnapshot()
+      assert.ok(axLocked.includes(words.en.panLocked) && !axLocked.includes('Scroll to zoom'),axLocked)
+      // Clicking again without moving pointer must hit #zoomLock and unlock with 0.0 px delta
+      await page.mouse.click(cx,cy)
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+      assert.equal(await page.locator('#zoomLock').getAttribute('aria-pressed'),'false')
+      assert.deepEqual(await snap(),before1280,surface+' 1280 en fine unlock delta')
+
+      for(const w of [1440,1320,1295,1280,1249,1200,1094,1024,900,768,640,540,501,480,429,420,418,400,399,397,360,350,320]){
+        await page.setViewportSize({width:w,height:900})
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+        const b=await snap()
+        await page.click('#zoomLock')
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+        assert.deepEqual(await snap(),b,surface+' en fine width '+w)
+        await page.click('#zoomLock')
+        assert.deepEqual(await snap(),b,surface+' en fine restore '+w)
+      }
+      assert.deepEqual(errors,[])
+    }finally{await page.close()}
+  }
+
+  // 2. Coarse pointer: 1440 baseline height (734 px) + unclipped focus rings, en 320-399 #fit >= 44x44, zh-CN 400x900 0.0 px lock delta
+  {
+    const {page,errors}=await openFixture(browser,surface,{
+      hasTouch:true,locale:'en',viewport:{width:1440,height:900},reducedMotion:'reduce'
+    },{...fixture,tasks:stageTasks})
+    try{
+      await page.evaluate(()=>document.fonts.ready)
+      const vpCoarse=await page.evaluate(()=>document.querySelector('#viewport').getBoundingClientRect().height)
+      assert.ok(Math.abs(vpCoarse-734)<=1,surface+' coarse 1440 vpHeight '+vpCoarse)
+
+      for(const sel of ['#zoomOut','#zoomLevel','#zoomIn','#fit','#zoomLock','#preview','#chartMode','#editReporting','#directory']){
+        await page.locator(sel).focus()
+        const ring=await page.evaluate(s=>{
+          const el=document.querySelector(s),chart=document.querySelector('#chart')
+          const er=el.getBoundingClientRect(),cr=chart.getBoundingClientRect(),cs=getComputedStyle(el)
+          const ow=parseFloat(cs.outlineWidth),oo=parseFloat(cs.outlineOffset)
+          return {ow,oo,bottomGap:(cr.bottom-1)-(er.bottom+ow+oo)}
+        },sel)
+        assert.equal(ring.ow,2)
+        assert.equal(ring.oo,2)
+        assert.ok(ring.bottomGap>=3,surface+' coarse focus ring '+sel+' '+JSON.stringify(ring))
+      }
+
+      for(const w of [320,340,360,380,399,400]){
+        await page.setViewportSize({width:w,height:900})
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+        const check=await page.evaluate(()=>{
+          const nodes=[...document.querySelectorAll('#graphBar :is(button,select),#feedHeading :is(button,select,.switch)')]
+            .filter(el=>el.offsetWidth>0)
+          const boxes=nodes.map(el=>el.getBoundingClientRect())
+          const fit=document.querySelector('#fit').getBoundingClientRect()
+          return {
+            fitW:fit.width,fitH:fit.height,
+            short:nodes.filter((_,i)=>boxes[i].width<44 || boxes[i].height<44).map(el=>el.id||el.className),
+            overflow:document.documentElement.scrollWidth-innerWidth,
+            overlap:boxes.some((a,i)=>boxes.slice(i+1).some(b=>a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom))
+          }
+        })
+        assert.ok(check.fitW>=44 && check.fitH>=44,[surface,'en coarse',w,check.fitW,check.fitH].join(' '))
+        assert.deepEqual({short:check.short,overflow:check.overflow,overlap:check.overlap},{short:[],overflow:0,overlap:false})
+      }
+
+      // Switch to zh-CN and verify 400x900 coarse + sweep 0.0 px lock delta
+      await page.selectOption('#language','zh-CN')
+      await page.waitForFunction(()=>document.documentElement.lang==='zh-CN')
+      const snap=()=>page.evaluate(()=>{
+        const box=s=>{const {x,y,width,height}=document.querySelector(s).getBoundingClientRect();return {x,y,width,height}}
+        return {bar:box('#graphBar'),lock:box('#zoomLock'),vp:box('#viewport')}
+      })
+      for(const w of [1440,1094,640,420,418,400,399,360,320]){
+        await page.setViewportSize({width:w,height:900})
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+        await page.locator('#zoomLock').scrollIntoViewIfNeeded()
+        const b=await snap()
+        if(w===400){
+          const ax0=await page.locator('#hint').ariaSnapshot()
+          assert.ok(ax0.includes(words['zh-CN'].panFree) && !ax0.includes('已锁定缩放'),ax0)
+        }
+        await page.locator('#zoomLock').tap()
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+        assert.deepEqual(await snap(),b,surface+' zh-CN coarse lock '+w)
+        if(w===400){
+          const ax1=await page.locator('#hint').ariaSnapshot()
+          assert.ok(ax1.includes(words['zh-CN'].panLocked) && !ax1.includes('滚轮缩放'),ax1)
+        }
+        await page.locator('#zoomLock').tap()
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+        assert.deepEqual(await snap(),b,surface+' zh-CN coarse unlock '+w)
+      }
+      assert.deepEqual(errors,[])
+      console.log('OK Stage C regressions',surface)
+    }finally{await page.close()}
+  }
+}
+
 const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})
 await mkdir('artifacts',{recursive:true})
 try {
@@ -716,6 +925,7 @@ try {
    for(const surface of ['index','board']){
      await verifyStates(browser,surface)
      await verifyItem(browser,surface)
+     await verifyStageCRegressions(browser,surface)
      for(const scale of [1,1.25,2])for(const touch of [false,true])
        await verifyMatrix(browser,surface,touch,scale)
    }
@@ -842,6 +1052,7 @@ try {
     await click('#list [data-task=s0] [data-chat]')
     assert.deepEqual(await page.evaluate(()=>window.chatTarget),{id:'21',chatId:'s0'})
     await page.locator('#list [data-expand=s0]').press('Space')
+    await page.waitForSelector('#list [data-task=s0]:not(.open)')
     await count('#list article.open',6)
     await count('#taskDisplay [aria-pressed=true]',0)
     await page.evaluate(()=>{

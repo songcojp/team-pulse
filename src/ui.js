@@ -738,12 +738,15 @@
 
   function renderGraphHint() {
     const available = data.eventsAvailable && !data.error
-    const pan = t(graph.locked ? 'panLocked' : 'panFree')
+    const free = t('panFree'), locked = t('panLocked')
+    const pan = graph.locked ? locked : free
     const node = reporting.editing ? t('editNode') : t('reportHint').split(' · ')[0]
     const activity = graph.previewing ? t(reduce.matches ? 'staticPreview' : 'previewing') :
       !available && received ? t('unavailable') : ''
-    const parts = [activity,node,...pan.split(' · ')].filter(Boolean)
-    renderInto('hint',parts.map((part,i)=>`<span>${i?'· ':''}${esc(part)}</span>`).join(''))
+    const variant = (panText,active) => `<span class="hintLine${active ? '' : ' hintReserve'}"${active ? '' : ' aria-hidden="true"'}>`+
+      [activity,node,...panText.split(' · ')].filter(Boolean)
+        .map((part,i)=>`<span>${i?'· ':''}${esc(part)}</span>`).join('')+'</span>'
+    renderInto('hint',variant(free,!graph.locked)+variant(locked,graph.locked))
     $('zoomLock').disabled = !graph.key
     $('zoomLock').setAttribute('aria-pressed',String(graph.locked))
     $('lockTip').textContent = $('zoomLock').title = t(graph.locked ? 'unlockZoom' : 'lockCurrent')

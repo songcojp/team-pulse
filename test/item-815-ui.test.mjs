@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {distinctTasks,resolveModel,usage,loadZoom,saveZoom,zoomKey} from '../src/models.js'
 import {words} from '../src/i18n.js'
 
@@ -37,10 +38,28 @@ test('composite fallback is explicit and takes no binding from bare agents or bo
   assert.equal(resolveModel({},words['zh-CN'].noModel).name,'未绑定模型')
 })
 
-test('unknown IDs retain raw descriptions and sort between aliases and unbound',()=>{
+test('unknown IDs retain verbatim trimmed names and sort between aliases and unbound',()=>{
   const tasks=[null,' google-ai-ultra/Z ','X','claude-opus-5-5','alpha'].map((model,id)=>({id,model}))
-  assert.equal(resolve(tasks[1]).raw,'google-ai-ultra/Z')
-  assert.deepEqual(counts(tasks),['Opus 1','alpha 1','X 1','Z 1','No model 1'])
+  assert.deepEqual(resolve(tasks[1]),{agent:'',raw:'google-ai-ultra/Z',name:'google-ai-ultra/Z',rank:8})
+  assert.deepEqual(counts(tasks),['Opus 1','alpha 1','google-ai-ultra/Z 1','X 1','No model 1'])
+})
+
+test('distinct unmapped provider-prefixed IDs never collide and only runtime agents split',()=>{
+  const three=[' X ',' google-ai-ultra/X ',' google-ai-ultra/Y '].map((model,id)=>({id:'u'+id,model}))
+  assert.deepEqual(three.map(t=>resolve(t).name),['X','google-ai-ultra/X','google-ai-ultra/Y'])
+  assert.deepEqual(counts(three),['google-ai-ultra/X 1','google-ai-ultra/Y 1','X 1'])
+  assert.deepEqual(resolve({agent:'pi/google-ai-ultra/X',model:' '}),
+    {agent:'pi',raw:'google-ai-ultra/X',name:'google-ai-ultra/X',rank:8})
+  assert.deepEqual(resolve({agent:'codex/openai/custom-1',model:''}),
+    {agent:'codex',raw:'openai/custom-1',name:'openai/custom-1',rank:8})
+  assert.deepEqual(resolve({agent:'antigravity/claude-sonnet-5-5'}),
+    {agent:'antigravity',raw:'claude-sonnet-5-5',name:'Sonnet',rank:6})
+  assert.deepEqual(resolve({agent:'pi/noModel',model:''}),
+    {agent:'pi',raw:'',name:'No model',rank:9})
+  for(const agent of ['google-ai-ultra/X','google-ai-ultra/gemini-4-carbon','other/gpt-6.3-astra'])
+    assert.deepEqual(resolve({agent,model:'  '}),{agent,raw:'',name:'No model',rank:9})
+  assert.deepEqual(resolve({agent:'pi/google-ai-ultra/gemini-4-carbon',model:' google-ai-ultra/X '}),
+    {agent:'pi/google-ai-ultra/gemini-4-carbon',raw:'google-ai-ultra/X',name:'google-ai-ultra/X',rank:8})
 })
 
 test('Red and Blue reconcile child matches, completion, mirrors and updates',()=>{
@@ -80,4 +99,19 @@ test('opaque origin and quota failures leave lock controls usable',()=>{
     saveZoom('key',true,1,host)
     saveZoom('key',false,1,host)
   }
+})
+
+test('Stage C CSS and hint sizing stack contracts hold in source templates',()=>{
+  const html=readFileSync('src/index.html','utf8')
+  const ui=readFileSync('src/ui.js','utf8')
+  assert.match(html,/<span id="hint" role="status"><\/span>/)
+  assert.match(html,/#hint\{[^}]*display:inline-grid/)
+  assert.match(html,/#hint>\.hintLine\{grid-area:1\/1\}/)
+  assert.match(html,/#hint>\.hintReserve\{visibility:hidden;pointer-events:none/)
+  assert.match(ui,/hintReserve[\s\S]*?aria-hidden="true"/)
+  assert.match(html,/#graphBar\{padding:8px 10px\}/)
+  assert.match(html,/:is\(\.title,#graphBar,#feedHeading\) :focus-visible,[^{]*\{[^}]*outline:2px solid var\(--mint\);outline-offset:2px/)
+  assert.match(html,/@media\(pointer:coarse\)\{[\s\S]*?#graphBar :is\(button,select\),#feedHeading :is\(button,select,\.switch\),#team\{\s*min-width:44px;min-height:44px/)
+  assert.match(html,/:is\(#zoomOut,#zoomLevel,#zoomIn,#fit,#zoomLock\):disabled[\s\S]*?opacity:1;cursor:not-allowed/)
+  assert.match(html,/\.binding\{[^}]*font-size:12px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums/)
 })

@@ -9,18 +9,19 @@ const aliases = [
   ['Opus','claude-opus-5-5']
 ]
 const models = new Map(aliases.flatMap(([name,...ids],rank)=>ids.map(id=>[id,{name,rank}])))
+const runtimeAgents = new Set(['codex','pi','antigravity'])
 const clean = value => typeof value==='string' ? value.trim() : ''
 
 export function resolveModel(task,noModel) {
   let agent = clean(task.agent), raw = clean(task.model)
   const slash = agent.indexOf('/')
-  if (!raw && slash>0 && agent.slice(slash+1).trim()) {
+  if (!raw && slash>0 && runtimeAgents.has(agent.slice(0,slash)) && agent.slice(slash+1).trim()) {
     raw = agent.slice(slash+1).trim()
-    agent = agent.slice(0,slash).trim()
+    agent = agent.slice(0,slash)
   }
   if (!raw || raw==='noModel') return {agent,raw:'',name:noModel,rank:aliases.length+1}
   const known = models.get(raw)
-  return {agent,raw,...(known || {name:raw.replace(/^google-ai-ultra\/(?=.)/,'') || raw,rank:aliases.length})}
+  return {agent,raw,...(known || {name:raw,rank:aliases.length})}
 }
 
 export function distinctTasks(tasks) {
