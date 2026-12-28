@@ -107,8 +107,8 @@ async function verifyBlockedMotion(page,{id='02',online=true}={}){
   assert.equal(result.count,1)
 }
 
-async function verifyEventPlayback(browser){
-  const page=await browser.newPage({viewport:{width:1440,height:900}})
+async function openFixture(browser,surface,options,board=fixture){
+  const page=await browser.newPage(options)
   page.setDefaultTimeout(7000)
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
@@ -121,9 +121,61 @@ async function verifyEventPlayback(browser){
       if(name==='board.settings'){Object.assign(board,p);return true}
       throw Error(name)
     }}}
-  },fixture)
-  await page.goto(pathToFileURL(resolve('panel/board.html')).href)
+  },board)
+  await page.goto(pathToFileURL(resolve('panel',surface+'.html')).href)
   await page.waitForSelector('#map .node')
+  return {page,errors}
+}
+
+async function verifyHitTargets(browser,surface,hasTouch){
+  const {page,errors}=await openFixture(browser,surface,{
+    hasTouch,locale:'zh-CN',viewport:{width:1024,height:768}
+  },{...fixture,showCompleted:false})
+  try{
+    assert.equal(await page.evaluate(()=>matchMedia('(pointer:coarse)').matches),hasTouch)
+    const activate=hasTouch?'tap':'click'
+    const search=page.locator('#search')
+    for(const width of hasTouch?[320,400]:[1024]){
+      if(hasTouch)await page.setViewportSize({width:width+20,height:900})
+      const field=page.locator('.search')
+      await search.blur()
+      await field.locator('svg')[activate]()
+      assert.ok(await search.evaluate(el=>el===document.activeElement),'magnifier focuses search')
+      await search.blur()
+      await field[activate]({position:{x:3,y:12}})
+      assert.ok(await search.evaluate(el=>el===document.activeElement),'padding focuses search')
+      await search.fill('Cloudleaf')
+      await search.evaluate(el=>{
+        window.clearEvents=0
+        el.oninput=()=>window.clearEvents++
+      })
+      await page.locator('#clearSearch')[activate]()
+      assert.equal(await page.evaluate(()=>window.clearEvents),1)
+      assert.equal(await search.inputValue(),'')
+      assert.ok(await search.evaluate(el=>el===document.activeElement),'clear restores focus')
+      if(!hasTouch)continue
+      const layout=await page.evaluate(()=>{
+        const nodes=[...document.querySelectorAll('.search,#graphBar button,#graphBar select,#team')]
+        const boxes=nodes.map(el=>el.getBoundingClientRect())
+        return {
+          pane:document.querySelector('#chart').getBoundingClientRect().width,
+          overflow:document.documentElement.scrollWidth-innerWidth,
+          short:nodes.filter((el,i)=>boxes[i].height<44 || boxes[i].width<44).map(el=>el.id||el.className),
+          clipped:nodes.some((el,i)=>boxes[i].left<0 || boxes[i].right>innerWidth ||
+            el.scrollWidth>el.clientWidth+1 || el.scrollHeight>el.clientHeight+1),
+          overlap:boxes.some((a,i)=>boxes.slice(i+1).some(b=>a.left<b.right && b.left<a.right &&
+            a.top<b.bottom && b.top<a.bottom))
+        }
+      })
+      assert.deepEqual(layout,{pane:width,overflow:0,short:[],clipped:false,overlap:false})
+    }
+    assert.deepEqual(errors,[])
+    console.log('OK',surface,hasTouch?'touch 320/400':'mouse','search focus, clear and hit targets')
+  }finally{await page.close()}
+}
+
+async function verifyEventPlayback(browser){
+  const {page,errors}=await openFixture(browser,'board',{viewport:{width:1440,height:900}})
   const live=page.locator('#effects .event')
   assert.equal(await page.locator('#traffic,#eventList,.tools').count(),0)
   assert.deepEqual(await page.locator('.title button,.title input').evaluateAll(els=>
@@ -336,6 +388,9 @@ const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:proc
 await mkdir('artifacts',{recursive:true})
 try {
  const record=process.argv.includes('--record')
+ if(!record)for(const surface of ['index','board']){
+   for(const hasTouch of [false,true])await verifyHitTargets(browser,surface,hasTouch)
+ }
  if(!record)await verifyEventPlayback(browser)
  if(!record)await Promise.all([1440,320].map(width=>verifyRosterChanges(browser,width)))
  for(const width of record?[1600]:[1440,1024,768,900,960,400,320,360]){

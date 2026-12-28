@@ -1465,6 +1465,9 @@
     if (id) revealNode(id)
   }
 
+  $('search').closest('.search').addEventListener('click',e => {
+    if (!e.target.closest('input,button')) $('search').focus({preventScroll:true})
+  })
   $('clearSearch').onclick = () => {
     $('search').value = ''
     $('search').dispatchEvent(new Event('input'))

@@ -103,7 +103,7 @@ header{flex-wrap:wrap;gap:8px}
 .metric .state:before{display:none}
 .search{
   margin-inline-start:auto;flex:1 1 144px;max-inline-size:280px;min-height:var(--target);
-  padding:0 0 0 8px;border-radius:8px;color:var(--sub);border-color:var(--sub)
+  padding:0 0 0 8px;border-radius:8px;color:var(--sub);border-color:var(--sub);cursor:text
 }
 .search #search{outline:none;flex:1;min-width:0;height:calc(var(--target) - 2px);color:var(--text);font-weight:400;font-size:13px;line-height:18px}
 .search input::placeholder{color:var(--sub)}
@@ -378,7 +378,8 @@ details[open]>summary:after{transform:rotate(90deg)}
   #chart,#feed{--target:44px}
   .chartSummary{column-gap:4px}
   .metric,#taskDisplay button{min-width:44px}
-  .controls .icon{width:44px;min-height:44px}
+  #graphBar :is(button,select),#team{min-height:var(--target)}
+  .controls .icon{width:var(--target)}
 }
 #list .task:before{content:"";display:inline-block;width:6px;height:6px;margin:0 9px 2px 2px;
   border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
@@ -452,7 +453,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   #preview{padding:0 7px;gap:4px}
   #fit{padding:0 5px}
   .controls{gap:0}
-  #zoomLevel{min-width:42px}
+  #zoomLevel{min-width:max(42px,var(--target))}
   nav{gap:9px;font-size:12px}
 }
 @media(max-width:350px){
