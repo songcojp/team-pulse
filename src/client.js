@@ -1,3 +1,4 @@
+import {collaborationClock} from './collaborations.js'
 import * as i18n from './i18n.js'
 import {suggest} from './planner.js'
 import {commandUI} from './command-ui.js'
@@ -50,7 +51,7 @@ function readyEditor(){
 }
 if(isBoard) setTimeout(readyEditor,3200)
 window.pulse={
-  isBoard,suggest,commandUI,i18n,reportLayout,organizationSetup,
+  isBoard,collaborationClock,suggest,commandUI,i18n,reportLayout,organizationSetup,
   async chat(id,chatId=''){
     const result=await request('chat',{id,chatId})
     if(result?.focused!==true || !result.chatId || (chatId ? result.chatId!==chatId : !result.home))
@@ -107,13 +108,12 @@ setInterval(async()=>{
   try {
     const delta=await request('events')
     if(snapshot!==latest || !delta || running || document.hidden) return
-    const previous=latest.events||[]
     const active=delta.activeCollaborations
-    const previousActive=latest.activeCollaborations
-    if(delta.eventsAvailable!==latest.eventsAvailable || delta.events.length!==previous.length ||
-        delta.events.some((event,i)=>event.id!==previous[i].id) || active?.length!==previousActive?.length ||
-        active?.some((event,i)=>event.id!==previousActive[i].id)) {
-      notify({...latest,events:delta.events,eventsAvailable:delta.eventsAvailable,activeCollaborations:active})
+    if(delta.eventsAvailable!==latest.eventsAvailable || delta.trackingAvailable!==latest.trackingAvailable ||
+        JSON.stringify(delta.events)!==JSON.stringify(latest.events) ||
+        JSON.stringify(active)!==JSON.stringify(latest.activeCollaborations)) {
+      notify({...latest,events:delta.events,eventsAvailable:delta.eventsAvailable,
+        trackingAvailable:delta.trackingAvailable,activeCollaborations:active})
     }
   } catch { /* The next full snapshot retries automatically. */ }
   finally {polling=false}

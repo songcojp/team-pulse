@@ -83,14 +83,17 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
   }
   let matches=[],activeBotIds=[],cachedRoster,rosterAttempted=false
   function activity() {
-    let events=[],eventsAvailable=false,activeCollaborations=[]
+    let events=[],eventsAvailable=false,activeCollaborations
     try {
       events=metadata.events(matches)
       eventsAvailable=true
     } catch { /* The activity history is optional. */ }
-    try {activeCollaborations=metadata.activeCollaborations?.(activeBotIds) ?? []}
-    catch { /* Leave the graph free of unverified active links. */ }
-    return {events,eventsAvailable,activeCollaborations}
+    try {activeCollaborations=metadata.activeCollaborations?.(activeBotIds)}
+    catch { /* An unavailable lifecycle source is distinct from an empty set. */ }
+    // The request query is complete for the local roster even when task
+    // metadata in the same board snapshot is partial.
+    return {events,eventsAvailable,trackingAvailable:Array.isArray(activeCollaborations),
+      ...(activeCollaborations && {activeCollaborations})}
   }
   const cache=new Map()
   let last, targets=new Map(), tail=Promise.resolve()

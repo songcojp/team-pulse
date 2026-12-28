@@ -107,8 +107,8 @@ async function verifyBlockedMotion(page,{id='02',online=true}={}){
   assert.equal(result.count,1)
 }
 
-async function verifyEventPlayback(browser){
-  const page=await browser.newPage({viewport:{width:1440,height:900}})
+async function openFixture(browser,surface,options,board=fixture){
+  const page=await browser.newPage(options)
   page.setDefaultTimeout(7000)
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
@@ -121,11 +121,84 @@ async function verifyEventPlayback(browser){
       if(name==='board.settings'){Object.assign(board,p);return true}
       throw Error(name)
     }}}
-  },fixture)
-  await page.goto(pathToFileURL(resolve('panel/board.html')).href)
+  },board)
+  await page.goto(pathToFileURL(resolve('panel',surface+'.html')).href)
   await page.waitForSelector('#map .node')
+  return {page,errors}
+}
+
+async function verifyHitTargets(browser,surface,hasTouch){
+  const {page,errors}=await openFixture(browser,surface,{
+    hasTouch,locale:'zh-CN',viewport:{width:1024,height:768}
+  },{...fixture,showCompleted:false})
+  try{
+    assert.equal(await page.evaluate(()=>matchMedia('(pointer:coarse)').matches),hasTouch)
+    const activate=hasTouch?'tap':'click'
+    const search=page.locator('#search')
+    for(const width of hasTouch?[320,400]:[1024]){
+      if(hasTouch)await page.setViewportSize({width:width+20,height:900})
+      const field=page.locator('.search')
+      await search.blur()
+      await field.locator('svg')[activate]()
+      assert.ok(await search.evaluate(el=>el===document.activeElement),'magnifier focuses search')
+      await search.blur()
+      await field[activate]({position:{x:3,y:12}})
+      assert.ok(await search.evaluate(el=>el===document.activeElement),'padding focuses search')
+      await search.fill('Cloudleaf')
+      await search.evaluate(el=>{
+        window.clearEvents=0
+        el.oninput=()=>window.clearEvents++
+      })
+      await page.locator('#clearSearch')[activate]()
+      assert.equal(await page.evaluate(()=>window.clearEvents),1)
+      assert.equal(await search.inputValue(),'')
+      assert.ok(await search.evaluate(el=>el===document.activeElement),'clear restores focus')
+      if(!hasTouch)continue
+      const layout=await page.evaluate(()=>{
+        const nodes=[...document.querySelectorAll('.search,#graphBar button,#graphBar select,#team')]
+        const boxes=nodes.map(el=>el.getBoundingClientRect())
+        return {
+          pane:document.querySelector('#chart').getBoundingClientRect().width,
+          overflow:document.documentElement.scrollWidth-innerWidth,
+          short:nodes.filter((el,i)=>boxes[i].height<44 || boxes[i].width<44).map(el=>el.id||el.className),
+          clipped:nodes.some((el,i)=>boxes[i].left<0 || boxes[i].right>innerWidth ||
+            el.scrollWidth>el.clientWidth+1 || el.scrollHeight>el.clientHeight+1),
+          overlap:boxes.some((a,i)=>boxes.slice(i+1).some(b=>a.left<b.right && b.left<a.right &&
+            a.top<b.bottom && b.top<a.bottom))
+        }
+      })
+      assert.deepEqual(layout,{pane:width,overflow:0,short:[],clipped:false,overlap:false})
+    }
+    assert.deepEqual(errors,[])
+    console.log('OK',surface,hasTouch?'touch 320/400':'mouse','search focus, clear and hit targets')
+  }finally{await page.close()}
+}
+
+async function verifyEventPlayback(browser){
+  const {page,errors}=await openFixture(browser,'board',{viewport:{width:1440,height:900}})
   const live=page.locator('#effects .event')
-  const rows=page.locator('#eventList .eventRow')
+  assert.equal(await page.locator('#traffic,#eventList,.tools').count(),0)
+  assert.deepEqual(await page.locator('.title button,.title input').evaluateAll(els=>
+    els.map(el=>el.dataset.state||el.id)),['chartToggle','working','blocked','waiting','done','search','clearSearch'])
+  assert.deepEqual(await page.locator('#feedHeading input,#feedHeading button').evaluateAll(els=>
+    els.map(el=>el.id)),['showCompleted','expandTasks','collapseTasks'])
+  await page.locator('#showCompleted').press('Space')
+  await page.waitForSelector('#stats .metric:nth-child(4)',{state:'detached'})
+  await page.evaluate(()=>pulse.refresh())
+  assert.equal(await page.isChecked('#showCompleted'),false)
+  assert.deepEqual(await page.locator('#stats .metric').evaluateAll(els=>els.map(el=>el.ariaLabel)),['Working 3','Blocked 1','Waiting 1'])
+  await page.fill('#search','Cloudleaf')
+  assert.equal(await page.locator('#list article').count(),1)
+  await page.click('#chartToggle')
+  assert.equal(await page.inputValue('#search'),'Cloudleaf')
+  await page.fill('#search','no-such-entry')
+  assert.ok(await page.locator('#collapseTasks').isDisabled())
+  assert.ok(await page.locator('#expandTasks').isDisabled())
+  await page.locator('#clearSearch').press('Enter')
+  assert.ok(await page.locator('#search:focus').count())
+  assert.equal(await page.inputValue('#search'),'')
+  assert.equal(await page.locator('#list article').count(),5)
+  await page.click('#chartToggle')
   const update=events=>page.evaluate(events=>{
     board.events=events.map(e=>({type:'dispatch',from:'02',to:'10',at:Date.now(),...e}))
     return pulse.refresh()
@@ -133,7 +206,7 @@ async function verifyEventPlayback(browser){
   await page.click('#chartToggle')
   await page.waitForSelector('#workspace.folded')
   await update([{id:'first'},{id:'first'},{id:'old',at:Date.now()-61000},{id:'unknown',from:'missing'}])
-  assert.equal(await rows.count(),1)
+  assert.equal(await page.locator('.eventLine').count(),1)
   assert.equal(await live.count(),0)
   await page.click('#chartToggle')
   await live.waitFor({state:'attached'})
@@ -181,7 +254,7 @@ async function verifyEventPlayback(browser){
   await page.waitForSelector('#effects [data-event-id=corrected]',{state:'attached'})
   assert.equal(await live.count(),2)
   await update(Array.from({length:30},(_,i)=>({id:'rush'+i})))
-  assert.equal(await rows.count(),30)
+  assert.equal(await page.locator('.eventLine').count(),1)
   assert.equal(await live.count(),12)
   await page.evaluate(()=>{board.eventsAvailable=false;return pulse.refresh()})
   assert.equal(await live.count(),0)
@@ -201,7 +274,7 @@ async function verifyEventPlayback(browser){
   await page.emulateMedia({reducedMotion:'no-preference'})
   await page.evaluate(()=>{board.activeCollaborations=[]})
   await flow.waitFor({state:'detached'})
-  assert.equal(await rows.count(),1,'closing a collaboration must leave history intact')
+  assert.equal(await page.locator('[data-event-type=collaboration]').count(),0)
   assert.deepEqual(errors,[])
   await page.close()
   console.log('OK single event, folded chart, reflow, deduplication, dialog, burst limit, unavailable feed')
@@ -315,6 +388,9 @@ const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:proc
 await mkdir('artifacts',{recursive:true})
 try {
  const record=process.argv.includes('--record')
+ if(!record)for(const surface of ['index','board']){
+   for(const hasTouch of [false,true])await verifyHitTargets(browser,surface,hasTouch)
+ }
  if(!record)await verifyEventPlayback(browser)
  if(!record)await Promise.all([1440,320].map(width=>verifyRosterChanges(browser,width)))
  for(const width of record?[1600]:[1440,1024,768,900,960,400,320,360]){
@@ -428,7 +504,8 @@ try {
   await count('#list article.open',0)
   if(width===1440 || width===320){
     await page.locator('#expandTasks').press('Enter')
-    await page.waitForSelector('#expandTasks[aria-pressed=true]')
+    await page.waitForSelector('#expandTasks[aria-pressed=true][aria-disabled=true]:focus')
+    await page.locator('#expandTasks').press('Space')
     await count('#list article.open',7)
     await click('#list [data-task=s0] [data-chat]')
     assert.deepEqual(await page.evaluate(()=>window.chatTarget),{id:'21',chatId:'s0'})
@@ -499,7 +576,7 @@ try {
     assert.equal(await page.evaluate(()=>window.board.tasksExpanded),true)
     await page.evaluate(()=>{window.rejectSettings=false})
     await click('#collapseTasks')
-    await page.waitForSelector('#collapseTasks[aria-pressed=true]')
+    await page.waitForSelector('#collapseTasks[aria-pressed=true][aria-disabled=true]:focus')
     await count('#list article.open',0)
     assert.equal(await page.evaluate(()=>window.board.tasksExpanded),false)
     await page.evaluate(()=>{board.tasks.splice(7);return window.pulse.refresh()})
@@ -714,7 +791,7 @@ try {
   await page.locator('#viewport').press('Home')
   await event(flow)
   await page.waitForSelector('#effects .event[data-from="02"][data-to="10"]',{state:'attached'})
-  await count('#effects .event',3)
+  await count('#effects .event',2)
   const spark=page.locator('#effects .event .spark').first()
   const position=()=>spark.evaluate(el=>getComputedStyle(el).offsetDistance)
   const start=await position()
@@ -727,12 +804,12 @@ try {
     await wait(120)
     assert.equal(await position(),start)
   }
-  await count('#eventList .eventRow',3)
+  await count('#flows .collaborationFlow',1)
   assert.equal(await page.locator('.eventLine').first().evaluate(el=>getComputedStyle(el).animationName),
     width===320?'none':'recentTraffic')
-  await count('#effects .event .echo',width===320?0:6)
+  await count('#effects .event .echo',width===320?0:4)
   await page.evaluate(()=>window.pulse.refresh())
-  await count('#effects .event',3)
+  await count('#effects .event',2)
   if(width===1440){
     await wait(1360)
     await page.screenshot({path:'artifacts/flow.png'})
@@ -1017,7 +1094,7 @@ try {
     const position=()=>spark.evaluate(el=>getComputedStyle(el).offsetDistance)
     const start=await position()
     await page.waitForFunction(start=>getComputedStyle(document.querySelector('#effects .event .spark')).offsetDistance!==start,start)
-    assert.equal(await page.locator('#eventList .eventRow').count(),3)
+    assert.equal(await page.locator('#flows .collaborationFlow').count(),1)
     board.events=[]
     await page.evaluate(()=>window.pulse.refresh())
   }else await waitEdge('unassigned','10')
@@ -1172,7 +1249,7 @@ try {
   if(useDemo){
     board.events=[{id:'across',from:'14',to:'31',type:'collaboration',at:Date.now()}]
     await page.evaluate(()=>window.pulse.refresh())
-    await page.locator('#effects .event[data-from="14"][data-to="31"] .spark').first().waitFor({state:'attached'})
+    await page.locator('#flows .collaborationFlow[data-from="14"][data-to="31"] .flowHead').first().waitFor({state:'attached'})
     await click('#editReporting')
     assert.equal(await page.locator('#reportParent option').count(),bots.length+2)
     assert.ok(await page.locator('#initializeReporting').isHidden())

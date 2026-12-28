@@ -215,7 +215,8 @@
     $('refresh').setAttribute('aria-busy',String(busy.has('refresh')))
     $('openBoard').disabled = busy.has('openBoard')
     $('language').disabled = preferences.has('language')
-    $('showCompleted').disabled = preferences.has('showCompleted') || !received
+    $('showCompleted').disabled = !received
+    $('showCompleted').setAttribute('aria-disabled',String(preferences.has('showCompleted') || !received))
   }
 
   function renderFilters() {
@@ -223,12 +224,28 @@
     $('showCompleted').checked = showCompleted
     $('language').value = language
     const states = showCompleted ? [...activeStates,'done'] : activeStates
-    $('stats').style.setProperty('--count',states.length)
-    renderInto('stats',states.map(s => {
-      const count = data.tasks.filter(job => s === 'done' ? isComplete(job) : job.state === s).length
-      return `<button class="metric" data-state="${s}" data-key="state-${s}" style="--s:var(--${s})" aria-pressed="${state === s}">
-        <span class="num">${count}${s==='blocked' && count ? blockAlert() : ''}</span>${status(s)}</button>`
-    }).join(''))
+    $('clearSearch').hidden = !$('search').value
+    for (const s of states) {
+      let button = $('stats').querySelector('[data-state="'+s+'"]')
+      if (!button) {
+        button = document.createElement('button')
+        button.className = 'metric'
+        button.dataset.state = s
+        button.style.setProperty('--s','var(--'+s+')')
+        $('stats').append(button)
+      }
+      const count = received && (!data.error || data.tasks.length) ? data.tasks.filter(job =>
+        s === 'done' ? isComplete(job) : job.state === s).length : null
+      const label = count ?? '—'
+      button.setAttribute('aria-pressed',String(state===s))
+      button.setAttribute('aria-label',t(s)+' '+(count ?? t('unavailable')))
+      const html = `<span class="num">${label}${s==='blocked' && count ? blockAlert() : ''}</span>${status(s)}`
+      if (button.previousMarkup !== html) {
+        button.innerHTML = html
+        button.previousMarkup = html
+      }
+    }
+    if (!showCompleted) $('stats').querySelector('[data-state=done]')?.remove()
   }
 
   // The graph uses one shared coordinate system for cards, reporting lines and event paths.
@@ -275,10 +292,12 @@
     viewport.style.backgroundPosition = `center,${g.x}px ${g.y}px,center`
   }
 
-  function constrain() {
+  function constrain(resizing = false) {
     const g = graph
     const w = viewport.clientWidth, h = viewport.clientHeight
-    const limit = (offset,size,space) => size <= space
+    // A wrapping header can change the viewport on any poll. Preserve manual
+    // offsets unless the chart would move completely outside the new bounds.
+    const limit = (offset,size,space) => resizing ? clamp(offset,18-size,space-18) : size <= space
       ? (space - size) / 2 : clamp(offset,space - size - 18,18)
     g.x = limit(g.x,g.width * g.scale,w)
     g.y = limit(g.y,g.height * g.scale,h)
@@ -395,7 +414,7 @@
     const signature = JSON.stringify([locale,columns,reporting.revision,
       ids.map(id=>[id,teamColors.get(bots.get(id).team)])])
     if (g.signature === signature) {
-      if (g.mode === 'manual') constrain()
+      if (g.mode === 'manual') constrain(true)
       else fit(g.mode)
       return
     }
@@ -499,7 +518,7 @@
         g.x = previous.x-next.x*g.scale
         g.y = previous.y-next.y*g.scale
       }
-      constrain()
+      constrain(true)
     } else fit(g.mode)
     if (focus?.isConnected && map.contains(focus) && !focus.hidden && focus !== document.activeElement) {
       focus.focus({preventScroll:true})
@@ -586,26 +605,20 @@
 
   // Keep each directed pair mounted across polls, history expiry and unrelated changes.
   const flows = new Map()
-  const flowKey = (from,to) => JSON.stringify([from,to])
+  const collaborations = pulse.collaborationClock(drawCollaborations)
   const hasLifecycle = () => Array.isArray(data.activeCollaborations)
   const arrow = 'M-9-6 6 0-9 6-5 0Z'
-  function drawCollaborations() {
-    const pairs = new Map()
-    if (!data.error && hasLifecycle()) {
-      for (const item of data.activeCollaborations) {
-        if (item?.type !== 'collaboration') continue
-        const from = keyOf(item.from), to = keyOf(item.to)
-        if (from !== to && bots.has(from) && bots.has(to)) pairs.set(flowKey(from,to),{from,to})
-      }
-    }
+  function drawCollaborations(pairs = collaborations.refresh()) {
+    const labels = []
     for (const [key,{from,to}] of pairs) {
-      const twoWay = pairs.has(flowKey(to,from))
-      const route = routeBetween(from,to,twoWay ? (from < to ? -3.5 : 3.5) : 0)
+      const twoWay = pairs.has(JSON.stringify([to,from]))
+      const route = bots.has(from) && bots.has(to) && routeBetween(from,to,twoWay ? (from < to ? -3.5 : 3.5) : 0)
       if (!route) {
         pairs.delete(key)
         continue
       }
       const {d,sx,sy,tx,ty} = route
+      labels.push(bots.get(from)?.name+' → '+bots.get(to)?.name)
       const previous = flows.get(key)
       if (previous?.path === d) continue
       const group = document.createElementNS('http://www.w3.org/2000/svg','g')
@@ -618,7 +631,6 @@
         <circle class="flowPort" cx="${sx}" cy="${sy}" r="4"/>
         <path class="flowPort" d="${arrow}" transform="translate(${tx-6} ${ty})"/>
         <path class="flowHead" d="${arrow}"/>`
-      group.style.setProperty('--travel',clamp(group.firstElementChild.getTotalLength()/250,1.6,5.6)+'s')
       previous?.group.remove()
       $('flows').append(group)
       flows.set(key,{group,path:d})
@@ -629,11 +641,9 @@
         flows.delete(key)
       }
     }
+    const text = labels.length ? t('activeFlows')+' · '+labels.join(', ') : ''
+    if ($('flowStatus').textContent!==text) $('flowStatus').textContent = text
   }
-
-  // Older hosts have only the recent feed. Once a live snapshot exists, completed
-  // collaborations belong exclusively to the log, even within its 60-second window.
-  const historicalOnly = event => event.type === 'collaboration' && hasLifecycle()
 
   function drawLines() {
     const markers = Object.entries(eventColors).map(([type,color]) =>
@@ -643,7 +653,7 @@
       `<path class="route" data-from="${esc(r.from)}" data-to="${esc(r.to)}" d="${r.d}" stroke="${r.color}" stroke-width="1.5" opacity=".42"/>`).join('')
     const recent = new Map()
     for (const event of graph.events) {
-      if (!historicalOnly(event)) recent.set(JSON.stringify([event.from,event.to,event.type]),event)
+      recent.set(JSON.stringify([event.from,event.to,event.type]),event)
     }
     let paths = ''
     for (const event of recent.values()) {
@@ -700,22 +710,12 @@
     setTimeout(() => group.remove(),Math.max(0,lifetime))
   }
 
-  function renderTraffic() {
+  function renderGraphHint() {
     const available = data.eventsAvailable && !data.error
     $('hint').hidden = reporting.editing && !graph.previewing && available
-    $('trafficTitle').textContent = available ? t('traffic',{count:graph.events.length}) : t('unavailable')
     $('hint').textContent = graph.previewing ? t(reduce.matches ? 'staticPreview' : 'previewing') :
       !available && received ? t('unavailable') : t('reportHint')
     $('preview').querySelector('span').textContent = t(graph.previewing ? 'replay' : 'preview')
-    const html = [...graph.events].reverse().map(event => {
-      const from = bots.get(event.from)?.name || t('unknownMember')
-      const to = bots.get(event.to)?.name || t('unknownMember')
-      return `<div class="eventRow" data-event-id="${esc(event.id)}" style="--k:${eventColors[event.type]}">
-        <span class="key">${t(event.type)}</span>
-        <span class="flex">${esc(from)} <b aria-hidden="true">→</b> ${esc(to)}</span>
-        <time>${esc(time(event.at))}</time></div>`
-    }).join('')
-    renderInto('eventList',html || empty(t(available ? 'noEvents' : 'unavailable')))
   }
 
   function updateEvents() {
@@ -723,7 +723,7 @@
     const unique = new Map()
     if (data.eventsAvailable && !data.error) {
       for (const raw of data.events || []) {
-        if (raw.id == null || !Object.hasOwn(eventColors,raw.type)) continue
+        if (raw.type==='collaboration' || raw.id == null || !Object.hasOwn(eventColors,raw.type)) continue
         const at = Number(raw.at)
         if (!Number.isFinite(at) || now-at > 60000 || at-now > 60000) continue
         const event = {id:keyOf(raw.id),from:keyOf(raw.from),to:keyOf(raw.to),at,type:raw.type}
@@ -735,14 +735,14 @@
       if (now-at > 120000) graph.seen.delete(id)
     }
     drawLines()
-    renderTraffic()
+    renderGraphHint()
     playEvents()
   }
 
   function playEvents() {
     // Keep all recent records and routes, but bound the expensive SVG effects.
     const now = Date.now()
-    const recent = graph.events.filter(e => !historicalOnly(e) && now-e.at <= 60000).slice(-12)
+    const recent = graph.events.filter(e => now-e.at <= 60000).slice(-12)
     const active = new Set(recent.map(e => e.id))
     const running = new Set()
     for (const group of all('#effects .event')) {
@@ -788,10 +788,10 @@
     }
     graph.previewing = true
     $('preview').classList.add('playing')
-    renderTraffic()
+    renderGraphHint()
     graph.previewTimer = setTimeout(() => {
       stopPreview()
-      renderTraffic()
+      renderGraphHint()
     },reduce.matches ? 1200 : delay+2300)
   }
 
@@ -1063,15 +1063,21 @@
     const members = [...bots.values()].filter(memberMatches)
     const items=tasks.filter(t=>t.kind==='item'),workers=tasks.filter(t=>t.kind==='worker')
     const counts = {tasks:tasks.length,items:items.length,workers:workers.length,pinned:pinned.length,members:members.length}
-    $('scope').textContent = t(view === 'members' ? 'membersScope' : 'chatsScope')
+    $('scope').textContent = t(view === 'members' ? 'membersScope' : 'taskHeading')
+    if (view==='members') $('scope').removeAttribute('aria-describedby')
+    else $('scope').setAttribute('aria-describedby','scopeHelp')
     $('taskDisplay').hidden = view==='members'
     const saving = preferences.has('tasksExpanded')
+    const applicable = view==='members' ? [] : data.tasks
+    const open = applicable.reduce((n,job)=>n+Number(tasksExpanded!==taskExceptions.has(keyOf(job.id))),0)
     $('taskDisplay').setAttribute('aria-busy',String(saving))
     for (const id of ['expandTasks','collapseTasks']) {
       const button = $(id)
-      button.disabled = !received || !counts[view]
-      button.setAttribute('aria-disabled',String(saving || button.disabled))
-      button.setAttribute('aria-pressed',String(!taskExceptions.size && tasksExpanded===(id==='expandTasks')))
+      const unavailable = saving || !received || !counts[view] ||
+        (id==='expandTasks' ? open===applicable.length : !open)
+      button.setAttribute('aria-disabled',String(unavailable))
+      button.setAttribute('aria-pressed',String(!!applicable.length &&
+        (id==='expandTasks' ? open===applicable.length : !open)))
     }
     $('reset').hidden = !filtered
     $('selection').hidden = !botFilter
@@ -1292,7 +1298,7 @@
     renderDetail()
     renderMap()
     renderList()
-    renderTraffic()
+    renderGraphHint()
   }
 
   function applyLanguage() {
@@ -1341,6 +1347,7 @@
     if (chooseLocale() !== locale) localize()
     indexData()
     if (selected && !bots.has(selected)) dismissDetail()
+    collaborations.update(data)
     if (reliable) syncRoster()
     if (team && !teams.has(team)) team = ''
     if (botFilter && !bots.has(botFilter)) botFilter = ''
@@ -1458,7 +1465,19 @@
     if (id) revealNode(id)
   }
 
+  $('search').closest('.search').addEventListener('click',e => {
+    if (!e.target.closest('input,button')) $('search').focus({preventScroll:true})
+  })
+  $('clearSearch').onclick = () => {
+    $('search').value = ''
+    $('search').dispatchEvent(new Event('input'))
+    $('search').focus({preventScroll:true})
+  }
+  $('showCompleted').onclick = e => {
+    if (preferences.has('showCompleted')) e.preventDefault()
+  }
   $('search').addEventListener('input',e => {
+    $('clearSearch').hidden = !e.target.value
     q = e.target.value.trim().toLowerCase()
     renderMap()
     renderList()
@@ -1543,7 +1562,7 @@
 
   document.addEventListener('click',e => {
     const button = e.target.closest('button')
-    if (!button || button.disabled) return
+    if (!button || button.disabled || button.getAttribute('aria-disabled')==='true') return
     const d = button.dataset
     switch (button.id) {
       case 'refresh':
@@ -1621,6 +1640,10 @@
   window.addEventListener('languagechange',() => {
     if (language === 'auto') applyLanguage()
   })
+  window.addEventListener('pagehide',e => {
+    if (!e.persisted) collaborations.dispose()
+  })
+  window.addEventListener('pageshow',()=>drawCollaborations())
   new ResizeObserver(scheduleLayout).observe(viewport)
   new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting) playEvents()
@@ -1901,7 +1924,7 @@
     reportNotice('')
     renderReporting()
     renderMap()
-    renderTraffic()
+    renderGraphHint()
     if (reporting.editing) $('reportMember').focus({preventScroll:true})
   }
   $('reportMember').onchange = e => chooseReport(e.target.value)
@@ -1926,8 +1949,10 @@
     const closed = folded(), saving = preferences.has('ownerName')
     $('workspace').classList.toggle('folded',closed)
     $('chartToggle').setAttribute('aria-expanded',String(!closed))
-    $('chartToggle').textContent = t(closed ? 'expandChart' : 'collapseChart')
-    $('chartToggle').disabled = !received || preferences.has('chartCollapsed') || reporting.saving
+    $('chartToggle').title = t(closed ? 'expandChart' : 'collapseChart')
+    $('chartToggle').setAttribute('aria-label',$('chartToggle').title)
+    $('chartToggle').disabled = !received || reporting.saving
+    $('chartToggle').setAttribute('aria-disabled',String(preferences.has('chartCollapsed') || $('chartToggle').disabled))
     ownerInput.disabled = $('ownerReset').disabled = $('ownerCancel').disabled = saving
     $('ownerSave').disabled = saving || !ownerInput.value.trim() || ownerInput.value.length > 40
     if (org.owner) {
@@ -1969,6 +1994,7 @@
   }
 
   $('chartToggle').onclick = () => {
+    if (preferences.has('chartCollapsed')) return
     const next = !folded()
     if (next) $('ownerEditor').hidden = true
     void saveOrg('chartCollapsed',next)

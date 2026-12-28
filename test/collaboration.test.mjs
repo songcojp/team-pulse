@@ -29,7 +29,7 @@ test('active collaboration follows Orca outcomes, independently of recent messag
   `)
   const local = localMetadata(root)
   const pairs = () => local.activeCollaborations(['a', 'b', 'c']).map(({ from, to }) => [from, to])
-  assert.deepEqual(pairs(), [['a', 'b'], ['b', 'c']])
+  assert.deepEqual(local.activeCollaborations(['a','b','c']).map(r=>r.id),['ask','handoff','nested'])
 
   db.exec(`
     DELETE FROM open_bot_requests WHERE message_id IN ('ask','handoff');
