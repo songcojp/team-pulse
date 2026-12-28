@@ -7,7 +7,7 @@ import {portableStore} from './portable.mjs'
 import {organizationModel,readOrganizationPrefs,storeOrganizationPrefs,reportingTree} from './organization.mjs'
 import {editOrganization} from './organization-text.mjs'
 import {changeOrganizationDraft,organizationTeams,publicOrganizationDraft} from './organization-draft.mjs'
-import { botRows,mapAgents,preferencesAfter,local,localRoster,settings,validTheme,historyRows } from './data.mjs'
+import { botRows,mapAgents,preferencesAfter,local,localRoster,settings,validTheme,historyRows,clean,modelOf } from './data.mjs'
 
 import {fileURLToPath} from 'node:url'
 import {localMetadata} from './local.mjs'
@@ -35,7 +35,7 @@ function executable() {
 export async function readOrca(...args) {
   const options=typeof args.at(-1)==='object'?args.pop():{}
   const child=exec(executable(),[...args,'--environment','local','--json'],{
-    encoding:'utf8',windowsHide:true,timeout:options.stdin?14000:7000,maxBuffer:12*1024*1024
+    encoding:'utf8',windowsHide:true,timeout:15000,maxBuffer:12*1024*1024
   })
   if(options.stdin){
     child.child.stdin.on('error',()=>{})
@@ -95,9 +95,38 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     return {events,eventsAvailable,trackingAvailable:Array.isArray(activeCollaborations),
       ...(activeCollaborations && {activeCollaborations})}
   }
+  const BOARD_CHANGED_COALESCE_MS=250
+  let lastBoardPost=0,boardPostTimer=null,boardPostPending=false
+  function postBoardChanged(immediate=false) {
+    if(immediate){
+      if(boardPostTimer){clearTimeout(boardPostTimer);boardPostTimer=null}
+      boardPostPending=false
+      lastBoardPost=Date.now()
+      orca.panels.post('board.changed',{})
+      return
+    }
+    const now=Date.now()
+    const elapsed=now-lastBoardPost
+    if(!boardPostTimer && elapsed>=BOARD_CHANGED_COALESCE_MS){
+      lastBoardPost=now
+      boardPostPending=false
+      orca.panels.post('board.changed',{})
+      return
+    }
+    boardPostPending=true
+    if(boardPostTimer)return
+    boardPostTimer=setTimeout(()=>{
+      boardPostTimer=null
+      if(!boardPostPending)return
+      boardPostPending=false
+      lastBoardPost=Date.now()
+      orca.panels.post('board.changed',{})
+    },Math.max(1,BOARD_CHANGED_COALESCE_MS-elapsed))
+    boardPostTimer.unref?.()
+  }
   const cache=new Map()
   let last, targets=new Map(), tail=Promise.resolve()
-  const center=commandCenter({storage,panels:orca.panels},metadata,read,()=>last)
+  const center=commandCenter({storage,panels:{...orca.panels,post:(name,payload)=>name==='board.changed'?postBoardChanged(true):orca.panels.post(name,payload)}},metadata,read,()=>last)
   function serial(fn) {
     const next=tail.then(fn)
     tail=next.catch(()=>{})
@@ -120,7 +149,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
   }
   async function saveOrganization(prefs) {
     await storage.set(KEY,storeOrganizationPrefs(prefs))
-    orca.panels.post('board.changed',{})
+    postBoardChanged(true)
   }
   async function source(reuseRoster=false) {
     // Task and workspace updates use the last validated local roster. A failed
@@ -152,7 +181,18 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     const ws=spaces?.workspaces || []
     const at=Date.now()
     const {tasks,targets:next}=mapAgents(sessions.agents,bots,prefs,at,ws)
-    const flags={partial:!!(portable?.partial || matches.length!==bots.length || sessions.truncated || roster.unreachable?.length || spaces?.truncated)}
+    if(tasks.length && metadata.sessionModels){
+      try {
+        const bySession=new Map(metadata.sessionModels(tasks.map(t=>t.id)).map(s=>[s.id,s]))
+        for(const t of tasks){
+          const info=bySession.get(t.id)
+          if(!info)continue
+          if(!t.agent && info.agent)t.agent=clean(info.agent)
+          if(!t.model && info.model)t.model=modelOf(info.model,t.agent)
+        }
+      } catch { /* Optional SQLite session model lookup; workload handles DB availability. */ }
+    }
+    const flags={partial:!!(portable?.partial || matches.length!==bots.length || sessions.truncated || spaces?.truncated)}
     // Prefer an actual dispatched task title. Never attribute a different session's task.
     const activeSpaces=new Set(tasks.filter(t=>t.state!=='done').map(t=>next.get(t.id)).filter(Boolean))
     await Promise.all([...activeSpaces].map(async workspaceId=>{
@@ -171,7 +211,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     const pending=[...groups]
     async function titles() {
       while(pending.length) {
-        if(Date.now()-started>4500) {flags.partial=true;break}
+        if(Date.now()-started>10000) {flags.partial=true;break}
         const bot=pending.shift()
         const current=tasks.filter(t=>t.botId===bot.id)
         const meta=organization.rows.find(x=>x.id===bot.id)
@@ -189,7 +229,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
         } catch {flags.partial=true}
       }
     }
-    await Promise.all(Array.from({length:Math.min(3,pending.length)},titles))
+    await Promise.all(Array.from({length:Math.min(4,pending.length)},titles))
     for(const id of cache.keys()) if(!tasks.some(t=>t.id===id)) cache.delete(id)
     for(const t of tasks) {
       const entry=cache.get(t.id)
@@ -212,7 +252,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     try {missions=await center.snapshot(work)}
     catch {flags.partial=true}
     targets=next
-    if(!reuseRoster) cachedRoster={bots,matches,unreachable:roster.unreachable}
+    if(!reuseRoster) cachedRoster={bots,matches}
     activeBotIds=bots.map(b=>b.id)
     last={at,planning:config.planning,profile:config.state,bots:bots.map(({team,...bot})=>bot),tasks:work,missions,error:null,...flags,language,
       theme:validTheme(prefs.theme)?prefs.theme:'classic',
@@ -243,7 +283,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
       const save=async(prefs,organization)=>{
         if(!organization)return saveOrganization(prefs)
         await portable.saveOrganizationProfile(board.schemaRevision,storeOrganizationPrefs(prefs),organization)
-        orca.panels.post('board.changed',{})
+        postBoardChanged(true)
       }
       return await changeOrganizationDraft(input,board,metadata,read,save,context?.signal)
     }
@@ -282,7 +322,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     pending.add(id)
     try {
       const result=await sendToBot(input,last,read,context?.signal)
-      orca.panels.post('board.changed',{})
+      postBoardChanged(true)
       return result
     } catch {
       // Never forward a child_process exception containing user text.
@@ -292,14 +332,14 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
   orca.panels.handle('board.bind',input=>serial(async()=>{
     if(!matches.length) throw Error('Profile unavailable')
     try {return await bind(input,last,read,metadata,profile)}
-    finally {orca.panels.post('board.changed',{})}
+    finally {postBoardChanged(true)}
   }))
   for (const op of ['pin','settings']) orca.panels.handle('board.'+op,input=>serial(async()=>{
     if(!last) await source()
     const old=await storage.get(KEY)||{}
     const prefs=op==='settings'?settings(input,old):preferencesAfter(op,input,old,last)
     await storage.set(KEY,prefs)
-    orca.panels.post('board.changed',{})
+    postBoardChanged(true)
     return true
   }))
   orca.panels.handle('board.focus',input=>serial(async()=>{
@@ -308,6 +348,6 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
     return call('workspace.open',{workspaceId})
   }))
   for(const name of ['agent.status.changed','workspace.changed']) {
-    orca.events.on(name,()=>orca.panels.post('board.changed',{}))
+    orca.events.on(name,()=>postBoardChanged(false))
   }
 }

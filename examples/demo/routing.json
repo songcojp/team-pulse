@@ -1,5 +1,153 @@
 {
   "version": 1,
-  "models": [],
-  "allow": {}
+  "models": [
+    {
+      "id": "astra",
+      "label": "Astra",
+      "agent": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "high"
+    },
+    {
+      "id": "sol",
+      "label": "Sol",
+      "agent": "codex",
+      "model": "gpt-6.2-sol",
+      "effort": "high"
+    },
+    {
+      "id": "neo",
+      "label": "NEO",
+      "agent": "antigravity",
+      "model": "gemini-pro-orchestrator-neon"
+    },
+    {
+      "id": "carbon",
+      "label": "Carbon",
+      "agent": "antigravity",
+      "model": "gemini-pro-orchestrator"
+    },
+    {
+      "id": "picarbon",
+      "label": "PiCarbon",
+      "agent": "pi",
+      "model": "google-ai-ultra/gemini-4-carbon",
+      "effort": "high"
+    },
+    {
+      "id": "pineon",
+      "label": "PiNeon",
+      "agent": "pi",
+      "model": "google-ai-ultra/gemini-4-neon",
+      "effort": "high"
+    }
+  ],
+  "allow": {
+    "00": [
+      "astra",
+      "neo",
+      "picarbon",
+      "pineon"
+    ],
+    "01": [
+      "astra",
+      "neo",
+      "picarbon",
+      "pineon"
+    ],
+    "02": [
+      "astra",
+      "neo",
+      "picarbon",
+      "pineon"
+    ],
+    "03": [
+      "astra",
+      "neo",
+      "carbon",
+      "picarbon",
+      "pineon"
+    ],
+    "04": [],
+    "05": [
+      "astra",
+      "neo",
+      "carbon",
+      "picarbon",
+      "pineon"
+    ],
+    "10": [
+      "astra",
+      "neo",
+      "carbon",
+      "picarbon",
+      "pineon",
+      "sol"
+    ],
+    "11": [
+      "astra",
+      "neo",
+      "carbon",
+      "picarbon",
+      "pineon",
+      "sol"
+    ],
+    "12": [
+      "astra",
+      "neo",
+      "carbon",
+      "picarbon",
+      "pineon",
+      "sol"
+    ],
+    "13": [
+      "astra",
+      "neo",
+      "carbon",
+      "picarbon",
+      "pineon",
+      "sol"
+    ],
+    "14": [
+      "astra",
+      "neo",
+      "carbon",
+      "picarbon",
+      "pineon",
+      "sol"
+    ],
+    "15": [
+      "astra",
+      "neo",
+      "carbon",
+      "picarbon",
+      "pineon",
+      "sol"
+    ],
+    "20": [],
+    "21": [],
+    "22": [],
+    "23": [],
+    "30": [
+      "astra",
+      "neo",
+      "picarbon",
+      "pineon"
+    ],
+    "31": [],
+    "40": [
+      "astra",
+      "neo",
+      "picarbon",
+      "pineon",
+      "sol"
+    ],
+    "41": [
+      "astra",
+      "neo",
+      "picarbon",
+      "pineon",
+      "sol"
+    ]
+  }
 }
