@@ -139,9 +139,11 @@ orca plugin check dist/pulse --json
 
 ## 自动发布
 
-同步更新插件清单、package.json 和锁文件版本，重新构建后合并至 `main`。[Team Pulse release](https://github.com/songcojp/team-pulse/actions/workflows/marketplace.yml) 会运行测试和 Orca 校验，再发布新版本标签、插件包、源码包和校验文件。公开仓库需保留 `orca-plugin` 主题。
+同步更新插件清单、package.json 和锁文件版本，重新构建后合并至 `main`。[Team Pulse release](https://github.com/songcojp/team-pulse/actions/workflows/marketplace.yml) 会在拉取请求上运行构建、测试和 Orca CLI 校验，并在 `main` 上发布新版本标签、插件包、源码包和校验文件。公开仓库需保留 `orca-plugin` 主题。
 
-发布后立即检查商城收录状态，并在 48 小时内每两小时复查一次。可在 Actions 手动运行 **check** 查询状态，或在 `main` 上运行 **publish** 重试尚未发布的版本。已发布的标签不会移动。
+发布新版本后，工作流会轮询等待 Orca 社区插件目录完成收录，并在 48 小时内每两小时复查一次。可在 Actions 手动运行 **check** 查询状态，或在 `main` 上运行 **publish** 重试尚未发布的版本。已发布的标签不会移动。
+
+升级已安装的 `songcojp.pulse` 时，可在源码目录运行 `npm run plugin:upgrade`（按需追加 `-- --backup <文件>`、`-- --environment <目标>`、`-- --no-wait`、`-- --dry-run` 或 `-- --json`），无需卸载插件即可原位更新并保留全部本地数据。若社区目录尚未收录目标版本，脚本会自动等待收录完成后执行更新并重启工作进程。
 
 ## 许可证
 

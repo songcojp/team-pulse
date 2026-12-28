@@ -137,9 +137,11 @@ The build writes the installable directory to `dist/pulse`. Edit `src/` and `wor
 
 ## Release automation
 
-Update the manifest, package and lockfile versions together and rebuild before merging to `main`. [Team Pulse release](https://github.com/songcojp/team-pulse/actions/workflows/marketplace.yml) tests the build, validates the plugin with Orca, and publishes a new version tag, plugin ZIP, source ZIP and checksums. Keep the `orca-plugin` topic on the public repository.
+Update the manifest, package and lockfile versions together and rebuild before merging to `main`. [Team Pulse release](https://github.com/songcojp/team-pulse/actions/workflows/marketplace.yml) validates pull requests with the build, test suite and Orca CLI checks, and on `main` publishes a new version tag, plugin ZIP, source ZIP and checksums. Keep the `orca-plugin` topic on the public repository.
 
-The workflow checks the catalog immediately and every two hours for 48 hours. In Actions, run **check** for a fresh lookup or **publish** on `main` to retry an unpublished version. Published tags stay fixed.
+After publishing a release, the workflow polls the Orca community catalog until the new version is indexed, then rechecks every two hours for 48 hours. In Actions, run **check** for a fresh lookup or **publish** on `main` to retry an unpublished version. Published tags stay fixed.
+
+To upgrade an existing `songcojp.pulse` installation in place without uninstalling or losing saved data, run `npm run plugin:upgrade` from a checkout (pass `-- --backup <file>`, `-- --environment <selector>`, `-- --no-wait`, `-- --dry-run` or `-- --json` as needed). It waits for community catalog indexing when the target version is not listed yet, updates the plugin, and restarts the worker.
 
 ## License
 
