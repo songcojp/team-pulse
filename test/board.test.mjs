@@ -242,7 +242,7 @@ test('task and traffic updates reuse the last good roster until a manual read, i
   listing={bots:[bots[0]],unreachable:['remote']}
   const removed=await read()
   assert.equal(removed.error,null)
-  assert.equal(removed.partial,true)
+  assert.equal(removed.partial,false)
   assert.deepEqual(removed.organization.members,{A:{team:'design'}})
   assert.deepEqual(store,{reporting:{A:'B'},moves:{B:'eng'}})
   listing={bots:[]}
@@ -274,4 +274,92 @@ test('paired replicas cannot detach local roles on manual refresh or subsequent 
     assert.deepEqual(snapshot.bots,initial.bots)
     assert.deepEqual(snapshot.organization,initial.organization)
   }
+})
+
+test('unreachable paired servers do not mark local data partial, while genuine local gaps do',async()=>{
+  const handlers={}
+  let roster={bots,unreachable:[{name:'sjk-MagicX'}]}
+  let sessionRes={agents,truncated:false}
+  let spacesRes={workspaces:hostSpaces,truncated:false}
+  let matchRows=bots
+  let workloadFn=()=>({items:[],workers:[],sessions:[]})
+  const host={
+    panels:{handle:(key,fn)=>handlers[key]=fn,post(){}},
+    storage:{get:async()=>undefined,set:async()=>{}},
+    events:{on(){}},
+    host:{call:async(name)=>name==='workspace.list'?spacesRes:{agents:[]}}
+  }
+  const read=async(cmd,op)=>{
+    if(cmd==='bot' && op==='list') return roster
+    if(cmd==='agent' && op==='list') return sessionRes
+    if(op==='chats') return {bot:bots[0].name,chats:[{id:'s1',title:'session label'}]}
+    return {}
+  }
+  activate(host,read,{bindings:()=>matchRows,events:()=>[],workload:()=>workloadFn()},()=>demo)
+  const initial=await handlers['board.read']()
+  assert.equal(initial.error,null)
+  assert.equal(initial.partial,false)
+  const bg=await handlers['board.read']({reuseRoster:true})
+  assert.equal(bg.error,null)
+  assert.equal(bg.partial,false)
+
+  sessionRes={agents,truncated:true}
+  assert.equal((await handlers['board.read']({reuseRoster:true})).partial,true)
+  sessionRes={agents,truncated:false}
+
+  spacesRes={workspaces:hostSpaces,truncated:true}
+  assert.equal((await handlers['board.read']({reuseRoster:true})).partial,true)
+  spacesRes={workspaces:hostSpaces,truncated:false}
+
+  matchRows=[bots[0]]
+  assert.equal((await handlers['board.read']()).partial,true)
+  matchRows=bots
+
+  workloadFn=()=>{throw Error('sqlite unavailable')}
+  assert.equal((await handlers['board.read']()).partial,true)
+})
+
+test('board.changed coalesces rapid event bursts and lets explicit mutations flush immediately',async()=>{
+  const handlers={},events={},posts=[]
+  let store={}
+  const host={
+    panels:{handle:(key,fn)=>handlers[key]=fn,post:name=>posts.push(name)},
+    storage:{get:async()=>store,set:async(_,v)=>{store=v}},
+    events:{on:(name,fn)=>events[name]=fn},
+    host:{call:async()=>({workspaces:hostSpaces})}
+  }
+  const read=async(cmd,op)=>{
+    if(cmd==='bot' && op==='list') return {bots}
+    if(cmd==='agent' && op==='list') return {agents}
+    if(op==='chats') return {bot:bots[0].name,chats:[{id:'s1',title:'session label'}]}
+    return {}
+  }
+  activate(host,read,{bindings:()=>bots,events:()=>[]},()=>demo)
+  await handlers['board.read']()
+
+  for(let i=0;i<10;i++){
+    events['agent.status.changed']({state:'working'})
+    events['workspace.changed']({})
+  }
+  assert.equal(posts.length,1)
+  await new Promise(resolve=>setTimeout(resolve,320))
+  assert.equal(posts.length,2)
+
+  // Wait out the cooldown from the trailing post, then verify an isolated event posts immediately with no trailing duplicate.
+  await new Promise(resolve=>setTimeout(resolve,320))
+  events['agent.status.changed']({state:'done'})
+  assert.equal(posts.length,3)
+  await new Promise(resolve=>setTimeout(resolve,320))
+  assert.equal(posts.length,3)
+
+  // Burst followed by an explicit mutation posts immediately and cancels the trailing timer.
+  events['agent.status.changed']({state:'working'})
+  assert.equal(posts.length,4)
+  events['workspace.changed']({})
+  events['agent.status.changed']({state:'done'})
+  assert.equal(posts.length,4)
+  await handlers['board.settings']({showCompleted:false})
+  assert.equal(posts.length,5)
+  await new Promise(resolve=>setTimeout(resolve,320))
+  assert.equal(posts.length,5)
 })
