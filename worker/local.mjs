@@ -67,7 +67,7 @@ export function localMetadata(root=runtimePaths().data) {
     return query('orchestration.db',`
       WITH roster AS MATERIALIZED (SELECT value AS id FROM json_each(?)),
       open AS MATERIALIZED (SELECT DISTINCT message_id FROM open_bot_requests)
-      SELECT r.from_bot_id AS "from",r.to_bot_id AS "to",max(unixepoch(r.created_at)*1000) AS at
+      SELECT r.message_id AS id,r.from_bot_id AS "from",r.to_bot_id AS "to",unixepoch(r.created_at)*1000 AS at
       FROM bot_requests r
       JOIN roster a ON a.id=r.from_bot_id JOIN roster b ON b.id=r.to_bot_id
       LEFT JOIN bot_request_outcomes o ON o.message_id=r.message_id
@@ -83,8 +83,8 @@ export function localMetadata(root=runtimePaths().data) {
                     AND d.created_at>=r.created_at AND coalesce(d.host_scope->>'$.hostId','local')='local')
         ))
       )
-      GROUP BY r.from_bot_id,r.to_bot_id ORDER BY r.from_bot_id,r.to_bot_id`,JSON.stringify(botIds))
-      .map(({from,to,at})=>({id:JSON.stringify([from,to]),from,to,type:'collaboration',at}))
+      ORDER BY r.from_bot_id,r.to_bot_id,r.message_id`,JSON.stringify(botIds))
+      .map(row=>({...row,type:'collaboration'}))
   }
   function sessionInfo(folder,ids) {
     return query('agent-session-domain.db',`
@@ -203,7 +203,12 @@ export function correlate(rows,sessions,messages) {
   for(const {id,sender,recipient,type,at} of messages) {
     const from=byId.get(sender),to=byId.get(recipient)
     if(!from || !to || from===to) continue
-    result.push({id,from,to,at,type:eventType(type)})
+    const event={id,from,to,at,type:eventType(type)}
+    // Only a collaboration message is an untracked start. A question is
+    // represented by the request table when that source is available.
+    if(type==='collaboration')event.phase='start'
+    if(type==='escalation')event.phase='notice'
+    result.push(event)
   }
   return result
 }
