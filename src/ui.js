@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id)
   const all = selector => [...document.querySelectorAll(selector)]
   const pulse = window.pulse
+  const {resolveModel,distinctTasks,usage,zoomKey,loadZoom,saveZoom} = pulse.models
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
@@ -36,7 +37,7 @@
   let language = 'auto', locale = 'en', showCompleted = true
   let data = {teams:[],bots:[],tasks:[],events:[],eventsAvailable:false}
   let bots = new Map(), teams = new Map(), assignments = new Map(), teamColors = new Map()
-  let received = false, failure = '', view = 'tasks', team = '', state = '', q = ''
+  let received = false, hasSnapshot = false, failure = '', view = 'tasks', team = '', state = '', q = ''
   let selected = '', botFilter = '', returnFocus = null
   const expanded = new Set(), busy = new Set(), preferences = new Map()
   let tasksExpanded = false
@@ -197,7 +198,7 @@
     const id = keyOf(job.botId)
     const b = bots.get(id)
     return visibleTask(job) && (!botFilter || botFilter === id) && (!team || team === b?.team) &&
-      stateMatches(job) && (has(job.title,job.project,job.agent) || matchBot(b))
+      stateMatches(job) && (has(job.title,job.project,job.agent,job.model,resolveModel(job,t('noModel')).name) || matchBot(b))
   }
   const memberMatches = b => (!team || team === b.team) && (!botFilter || botFilter === b.id) &&
     ((!state && matchBot(b)) || jobsOf(b.id).some(matchTask))
@@ -253,10 +254,33 @@
     x:0,y:0,scale:1,width:0,height:0,mode:'auto',signature:'',
     positions:new Map(),nodes:new Map(),rails:[],events:[],seen:new Map(),
     min:.12,max:2.5,frame:0,previewTimer:0,previewing:false,
-    roster:null,reveal:''
+    roster:null,reveal:'',locked:false,key:null
   }
   const viewport = $('viewport')
   const world = $('world')
+
+  function restoreZoom(board) {
+    const key = zoomKey(board)
+    if (graph.key===key) return
+    graph.key = key
+    const scale = loadZoom(key)
+    graph.locked = scale!==null
+    graph.scale = scale ?? 1
+    graph.mode = graph.locked ? 'manual' : 'auto'
+    graph.x = graph.y = 0
+    transform()
+  }
+
+  function toggleZoomLock() {
+    // The world transform is synchronous. Rebase any in-flight pinch at this frame.
+    graph.locked = !graph.locked
+    graph.mode = 'manual'
+    beginGesture()
+    saveZoom(graph.key,graph.locked,graph.scale)
+    transform()
+    renderGraphHint()
+    announce(graph.locked ? 'panLocked' : 'panFree')
+  }
 
   function syncRoster() {
     const g = graph, prior = g.roster
@@ -276,7 +300,7 @@
     g.rails = []
     g.signature = ''
     // Layout may be deferred while the chart is folded or has no viewport.
-    if (g.mode!=='fit') g.mode = 'auto'
+    if (!g.locked && g.mode!=='fit') g.mode = 'auto'
     g.reveal = [...g.roster].find(id=>!prior.has(id)) ||
       (bots.has(g.reveal) ? g.reveal : selected)
     for (const id of prior) if (!bots.has(id)) expanded.delete('member:'+id)
@@ -284,11 +308,12 @@
 
   function transform() {
     const g = graph
-    world.style.transform = `translate(${g.x}px,${g.y}px) scale(${g.scale})`
+    if (hasSnapshot) world.style.transform = `translate(${g.x}px,${g.y}px) scale(${g.scale})`
     $('zoomLevel').textContent = `${Math.round(g.scale * 100)}%`
-    $('zoomOut').disabled = !g.positions.size || g.scale <= g.min + .001
-    $('zoomIn').disabled = !g.positions.size || g.scale >= g.max - .001
-    $('fit').disabled = $('zoomLevel').disabled = !g.positions.size
+    const disabled = g.locked || !g.positions.size
+    $('zoomOut').disabled = disabled || g.scale <= g.min + .001
+    $('zoomIn').disabled = disabled || g.scale >= g.max - .001
+    $('fit').disabled = $('zoomLevel').disabled = disabled
     viewport.style.backgroundPosition = `center,${g.x}px ${g.y}px,center`
   }
 
@@ -306,6 +331,7 @@
 
   function fit(mode = 'fit') {
     const g = graph
+    if (g.locked) return constrain(true)
     g.mode = mode
     if (!g.width || !g.height) return transform()
     const w = viewport.clientWidth, h = viewport.clientHeight
@@ -320,7 +346,7 @@
   }
 
   function zoomAt(next,x = viewport.clientWidth / 2,y = viewport.clientHeight / 2) {
-    if (!graph.positions.size) return
+    if (graph.locked || !graph.positions.size) return
     const g = graph
     const scale = clamp(next,g.min,g.max)
     const ratio = scale / g.scale
@@ -373,7 +399,7 @@
   $('chartMode').value = org.mode
   $('chartMode').addEventListener('change',e => {
     org.mode = e.target.value
-    graph.mode = 'auto'
+    if (!graph.locked) graph.mode = 'auto'
     graph.signature = ''
     layout()
     if (selected) revealNode(selected)
@@ -507,7 +533,7 @@
     $('preview').disabled = !bots.size
     if (!bots.size) {
       g.x = g.y = 0
-      g.scale = 1
+      if (!g.locked) g.scale = 1
       g.reveal = ''
       transform()
       return
@@ -712,9 +738,20 @@
 
   function renderGraphHint() {
     const available = data.eventsAvailable && !data.error
-    $('hint').hidden = reporting.editing && !graph.previewing && available
-    $('hint').textContent = graph.previewing ? t(reduce.matches ? 'staticPreview' : 'previewing') :
-      !available && received ? t('unavailable') : t('reportHint')
+    const free = t('panFree'), locked = t('panLocked')
+    const pan = graph.locked ? locked : free
+    const node = reporting.editing ? t('editNode') : t('reportHint').split(' · ')[0]
+    const activity = graph.previewing ? t(reduce.matches ? 'staticPreview' : 'previewing') :
+      !available && received ? t('unavailable') : ''
+    const variant = (panText,active) => `<span class="hintLine${active ? '' : ' hintReserve'}"${active ? '' : ' aria-hidden="true"'}>`+
+      [activity,node,...panText.split(' · ')].filter(Boolean)
+        .map((part,i)=>`<span>${i?'· ':''}${esc(part)}</span>`).join('')+'</span>'
+    renderInto('hint',variant(free,!graph.locked)+variant(locked,graph.locked))
+    $('zoomLock').disabled = !graph.key
+    $('zoomLock').setAttribute('aria-pressed',String(graph.locked))
+    $('lockTip').textContent = $('zoomLock').title = t(graph.locked ? 'unlockZoom' : 'lockCurrent')
+    $('graphHelp').textContent = reporting.editing ? t('editReportHint')+' '+pan :
+      graph.locked ? node+' · '+pan : t('graphHelp')
     $('preview').querySelector('span').textContent = t(graph.previewing ? 'replay' : 'preview')
   }
 
@@ -874,7 +911,7 @@
       reporting.drag.source.classList.add('dragSource')
       return updateReportDrag(e)
     }
-    const scale = b && gesture.distance
+    const scale = graph.locked ? graph.scale : b && gesture.distance
       ? clamp(gesture.scale*Math.hypot(a.x-b.x,a.y-b.y)/gesture.distance,graph.min,graph.max)
       : gesture.scale
     graph.mode = 'manual'
@@ -919,6 +956,20 @@
   },true)
   viewport.addEventListener('wheel',e => {
     if (!graph.positions.size) return
+    if (graph.locked) {
+      if (e.ctrlKey || e.metaKey) return
+      const unit = e.deltaMode===1 ? 16 : e.deltaMode===2 ? viewport.clientHeight : 1
+      const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX
+      const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY
+      if ((dx && graph.width*graph.scale>viewport.clientWidth) ||
+          (dy && graph.height*graph.scale>viewport.clientHeight)) {
+        e.preventDefault()
+        graph.x -= dx*unit
+        graph.y -= dy*unit
+        constrain()
+      }
+      return
+    }
     if (!viewport.contains(document.activeElement) && !e.ctrlKey && !e.metaKey) return
     e.preventDefault()
     const {x,y} = point(e)
@@ -1008,6 +1059,17 @@
     }
   }
 
+  function taskBinding(job,full=false) {
+    const {agent,raw,name} = resolveModel(job,t('noModel'))
+    const label = [agent && t('agent')+' '+agent,t('model')+' '+name].filter(Boolean)
+      .join(locale.startsWith('zh')?'，':', ')
+    const composite = job.agent && job.agent.trim()!==agent
+    const details = composite ? job.agent : [agent,raw || name].filter(Boolean).join(' · ')
+    if (full) return `<span class="rawBinding">${esc(label)}${composite || (raw && raw!==name)?' ('+esc(composite?job.agent:raw)+')':''}</span>`
+    return `<span class="binding" role="group" aria-label="${esc(label)}" aria-description="${esc(details)}" title="${esc(details)}">${agent?
+      '<span class="agentName">'+esc(agent)+'</span><i aria-hidden="true">·</i>':''}<span class="modelName">${esc(name)}</span></span>`
+  }
+
   function taskMarkup(job,container = 'list') {
     const rawId = keyOf(job.id), id = esc(rawId)
     const list = container==='list'
@@ -1028,7 +1090,7 @@
           ${notice?`<span role="status">${esc(feedback)}</span>`:''}` : ''
     const info = job.kind==='item'
       ? t('item')+' · '+esc(t(({planned:'planning',needs_you:'needsYou',in_progress:'working'})[job.status]||job.status)||job.status)
-      : `${t('project')} · ${esc(job.project || t('unspecified'))}<br>${t('agent')} · ${esc(job.agent || t('unspecified'))}`
+      : `${t('project')} · ${esc(job.project || t('unspecified'))}`
     return `<article data-task="${id}" class="${open ? 'open' : ''}">
       <div class="head">
         <button class="task flex" data-key="task-${prefix}" data-expand="${id}" data-container="${container}"
@@ -1040,8 +1102,8 @@
       </div>
       <div class="meta">${job.failed||job.status==='canceled'?'<span style="color:var(--blocked)">'+t(job.failed?'unsuccessful':'canceled')+'</span>':status(job.state,false,blockedTask(job))}
         ${job.kind?'<small>'+t(job.kind==='item'?'items':'workers')+'</small>':''}<span class="cut" title="${esc(by)}">${esc(by)}</span>
-        <time>${esc(time(job.updatedAt))}</time></div>
-      ${open ? `<div class="info"><span>${list ? '' : esc(by)+'<br>'+esc(job.title)+'<br>'}${info}</span>${!list && chat?'<br>':''}${chat}</div>` : ''}
+        ${taskBinding(job)}<time>${esc(time(job.updatedAt))}</time></div>
+      ${open ? `<div class="info"><span>${list ? '' : esc(by)+'<br>'+esc(job.title)+'<br>'}${info}<br>${taskBinding(job,true)}</span>${!list && chat?'<br>':''}${chat}</div>` : ''}
     </article>`
   }
 
@@ -1056,7 +1118,109 @@
     </details>`
   }
 
+  const more = $('modelMore'), popup = $('modelPopup'), heading = $('feedHeading')
+  const measure = $('modelMeasure')
+  let entries = []
+  function closeUsage(restore=false) {
+    popup.hidden = true
+    more.setAttribute('aria-expanded','false')
+    if (restore) more.focus({preventScroll:true})
+  }
+
+  function placeUsage() {
+    if (popup.hidden) return
+    const pane = heading.getBoundingClientRect(), anchor = more.getBoundingClientRect()
+    const below = innerHeight-anchor.bottom-12, above = anchor.top-12
+    const flip = below<popup.scrollHeight+2 && above>below
+    popup.style.maxHeight = Math.max(0,flip?above:below)+'px'
+    popup.style.left = clamp(anchor.left-pane.left,8,pane.width-popup.offsetWidth-8)+'px'
+    popup.style.top = (flip ? anchor.top-popup.offsetHeight-4 : anchor.bottom+4)-pane.top+'px'
+  }
+  more.onclick = ()=>{
+    if (!popup.hidden) return closeUsage()
+    more.setAttribute('aria-expanded','true')
+    popup.hidden = false
+    placeUsage()
+  }
+  document.addEventListener('keydown',e=>{
+    if (!popup.hidden && e.key==='Escape') {
+      e.preventDefault()
+      closeUsage(true)
+    }
+  })
+  function dismissUsage(e) {
+    if (!popup.hidden && !more.contains(e.target) && !popup.contains(e.target)) closeUsage()
+  }
+  document.addEventListener('pointerdown',dismissUsage,true)
+  document.addEventListener('focusin',dismissUsage)
+  window.addEventListener('scroll',placeUsage,{passive:true})
+
+  function fitUsage() {
+    if ($('modelUsage').hidden) return
+    const focused = document.activeElement===more || popup.contains(document.activeElement)
+    const width = el=>el.getBoundingClientRect().width
+    const style = getComputedStyle(heading)
+    const space = heading.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)
+      -width($('scope'))-width(heading.querySelector('.taskActions'))-2*parseFloat(style.columnGap)
+    const n = entries.length
+    const widths = [...measure.children].map(width)
+    const buttons = widths.slice(n)
+    let take = n, used = widths.slice(0,n).reduce((a,b)=>a+b+4,0)-4
+    const compact = heading.clientWidth<400
+    if (used>space && compact) take = 0
+    else while (take) {
+      const omitted = n-take
+      if (used+(omitted ? buttons[omitted-1]+4 : 0)<=space) break
+      used -= widths[--take]+4
+    }
+    renderInto('modelPairs',entries.slice(0,take).join(''))
+    if (take===n) {
+      closeUsage()
+      if (focused) $('scope').focus({preventScroll:true})
+      more.hidden = true
+    } else {
+      more.hidden = false
+      more.textContent = compact ? t('models')+' '+n+' ▾' : '+'+(n-take)
+      more.setAttribute('aria-label',t('viewUsage')+' · '+more.textContent.replace(' ▾',''))
+      placeUsage()
+    }
+  }
+
+  function renderUsage(tasks) {
+    const group = $('modelUsage')
+    group.hidden = view==='members'
+    if (group.hidden) return closeUsage()
+    const pending = !received && !failure
+    const unavailable = !hasSnapshot && !pending
+    group.setAttribute('aria-busy',String(pending))
+    group.setAttribute('aria-label',t('modelUsage'))
+    group.toggleAttribute('data-stale',!!data.error && !unavailable)
+    $('modelScope').textContent = t('modelScope')+(data.error?' · '+t('offline'):'')
+    entries = usage(tasks,t('noModel')).map(({name,count,ids})=>{
+      const title = esc([...ids].join(', ') || name)
+      return `<span class="modelPair" role="group" title="${title}" aria-label="${esc(name)} ${count} · ${title}">${esc(name)} <b>${count}</b></span>`
+    })
+    if (!entries.length) {
+      closeUsage()
+      if (document.activeElement===more) $('scope').focus({preventScroll:true})
+      more.hidden = true
+      renderInto('modelPairs',esc(unavailable ? t('usageUnavailable') : t('models')+' '+(pending?'—':'0')))
+      return
+    }
+    const html = entries.join('')
+    renderInto('modelPopup','<p>'+esc($('modelScope').textContent)+'</p>'+html)
+    renderInto('modelMeasure',html+entries.map((_,i)=>`<span class="measureMore">+${i+1}</span>`).join(''))
+    fitUsage()
+  }
+  const usageResize = new ResizeObserver(()=>{if (entries.length) fitUsage()})
+  for (const el of [heading,$('scope'),heading.querySelector('.taskActions')]) usageResize.observe(el)
+  document.fonts.addEventListener('loadingdone',()=>{if (entries.length) fitUsage()})
+
   function renderList() {
+    if (chatPress && $('list').contains(chatPress.button)) {
+      chatPress.deferred = renderList
+      return
+    }
     const filtered = !!(q || state || team || botFilter)
     const tasks = data.tasks.filter(matchTask).sort(taskOrder)
     const pinned = tasks.filter(job => job.pinned)
@@ -1067,6 +1231,8 @@
     if (view==='members') $('scope').removeAttribute('aria-describedby')
     else $('scope').setAttribute('aria-describedby','scopeHelp')
     $('taskDisplay').hidden = view==='members'
+    const rows = {pinned,items,workers,tasks}[view] || []
+    renderUsage(rows)
     const saving = preferences.has('tasksExpanded')
     const applicable = view==='members' ? [] : data.tasks
     const open = applicable.reduce((n,job)=>n+Number(tasksExpanded!==taskExceptions.has(keyOf(job.id))),0)
@@ -1085,12 +1251,12 @@
     for (const button of all('[data-view]')) {
       const key = button.dataset.view
       button.setAttribute('aria-pressed',String(view === key))
-      button.textContent = `${t(key)} ${counts[key]}`
+      button.textContent = `${t(key)} ${hasSnapshot ? counts[key] : '—'}`
     }
     $('list').setAttribute('aria-busy',String(!received && !failure))
     if (!received && !failure) return renderInto('list',empty(t('loading')))
     let html = view === 'members' ? members.map(memberMarkup).join('') :
-      ({pinned,items,workers,tasks}[view]||tasks).map(job => taskMarkup(job)).join('')
+      rows.map(job => taskMarkup(job)).join('')
     if (!html) {
       const message = data.error || (!received && failure) ? ['loadError','loadHelp'] :
         filtered ? ['noResults','noResultsHelp'] :
@@ -1151,7 +1317,7 @@
     else html = (history.items || []).map(job =>
       `<div class="historyRow" data-history-id="${esc(job.id)}">
         <p>${esc(job.title || t('unnamed'))}</p>
-        <div class="meta">${status(job.state)}<span class="cut">${esc(job.agent || t('unspecified'))}</span>
+        <div class="meta">${status(job.state)}${taskBinding(job)}
         <time>${esc(time(job.updatedAt))}</time>
         <button class="link" data-chat="${esc(selected)}" data-session="${esc(job.id)}">${t('chat')}</button></div></div>`).join('') || empty(t('noHistory'))
     renderInto('historyList',html)
@@ -1318,10 +1484,14 @@
       organization:roster.organization,
       teams:Array.isArray(roster.organization?.teams) ? roster.organization.teams : Array.isArray(roster.teams) ? roster.teams : [],
       bots:roster.bots,
-      tasks:Array.isArray(next.tasks) ? next.tasks : [],
+      tasks:distinctTasks(next.tasks || []),
       events:Array.isArray(next.events) ? next.events : []
     }
     syncLost = !!data.error
+    if (reliable) {
+      hasSnapshot = true
+      restoreZoom(data)
+    }
     if (!preferences.has('theme')) applyTheme(validTheme(data.theme) ? data.theme : 'classic')
     if (!preferences.has('ownerName')) {
       orgPrefs.ownerName = typeof data.ownerName === 'string' ? data.ownerName.trim().slice(0,40) : ''
@@ -1515,7 +1685,7 @@
   },true)
 
   document.addEventListener('keydown',e => {
-    if (e.key !== 'Escape') return
+    if (e.defaultPrevented || e.key !== 'Escape') return
     if (e.isComposing) return
     if ($('draftDialog').open || detail.open) return
     if (!$('commandCenter').hidden && $('commandCenter').contains(e.target)) {
@@ -1572,6 +1742,7 @@
       case 'collapseTasks': return void setTaskDisplay(false)
       case 'homeChat': return void act('chat',selected)
       case 'preview': return preview()
+      case 'zoomLock': return toggleZoomLock()
       case 'zoomOut': return zoomAt(graph.scale/1.2)
       case 'zoomIn': return zoomAt(graph.scale*1.2)
       case 'zoomLevel': return zoomAt(1)
@@ -1863,7 +2034,7 @@
     $('editReporting').setAttribute('aria-pressed',String(r.editing))
     $('reportEditor').hidden = !r.editing
     viewport.classList.toggle('editing',r.editing)
-    $('graphHelp').textContent = t(r.editing ? 'editReportHint' : 'graphHelp')
+    renderGraphHint()
     if (!r.editing) return
     const disabled = !canEdit() || r.saving
     const count = [...bots.keys()].filter(id=>!r.parents.has(id) && !data.organization?.reserved?.includes(id)).length
@@ -2007,7 +2178,7 @@
   $('ownerReset').onclick = () => void saveOrg('ownerName','')
   $('ownerCancel').onclick = () => editOwner(false)
 
-  const commands=pulse.commandUI({$,esc,t,pulse,act,editOwner,context:()=>({data,locale})})
+  const commands=pulse.commandUI({$,esc,t,pulse,act,editOwner,taskBinding,context:()=>({data,locale})})
   const setup=pulse.organizationSetup({$,esc,t,pulse,option,setOptions,renderInto,reportName,
     onApplied:()=>reportNotice('draftApplied','success'),
     context:()=>({data,bots,teams,parents:reporting.parents,saving:reporting.saving})})

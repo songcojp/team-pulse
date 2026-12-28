@@ -1,5 +1,6 @@
 import {collaborationClock} from './collaborations.js'
 import * as i18n from './i18n.js'
+import * as models from './models.js'
 import {suggest} from './planner.js'
 import {commandUI} from './command-ui.js'
 import {organizationSetup} from './organization-setup.js'
@@ -17,8 +18,12 @@ function notify(value) {
 async function update(reloadRoster){
   let snapshot
   try { snapshot=await request('read',{reuseRoster:!reloadRoster}) }
-  catch { snapshot={...latest,at:latest?.at||0,teams:latest?.teams||[],bots:latest?.bots||[],
-    tasks:(latest?.tasks||[]).map(t=>({...t,canFocus:false})),error:'offline',events:[],eventsAvailable:false,activeCollaborations:[],partial:true} }
+  catch { snapshot={error:'offline'} }
+  if (!snapshot?.error && (!Array.isArray(snapshot?.tasks) || !Array.isArray(snapshot?.bots)))
+    snapshot={error:'unavailable'}
+  if (snapshot.error) snapshot={...latest,error:snapshot.error,partial:true,bots:latest?.bots || [],
+    tasks:(latest?.tasks || []).map(task=>({...task,canFocus:false})),events:[],eventsAvailable:false,activeCollaborations:[]}
+  if (!snapshot.error && latest?.at && snapshot.at && snapshot.at<latest.at) return
   notify(snapshot)
 }
 function refresh(reloadRoster=false) {
@@ -51,7 +56,7 @@ function readyEditor(){
 }
 if(isBoard) setTimeout(readyEditor,3200)
 window.pulse={
-  isBoard,collaborationClock,suggest,commandUI,i18n,reportLayout,organizationSetup,
+  isBoard,collaborationClock,suggest,commandUI,i18n,models,reportLayout,organizationSetup,
   async chat(id,chatId=''){
     const result=await request('chat',{id,chatId})
     if(result?.focused!==true || !result.chatId || (chatId ? result.chatId!==chatId : !result.home))
