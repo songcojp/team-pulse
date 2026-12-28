@@ -1,4 +1,4 @@
-export function commandUI({$,esc,t,pulse,act,editOwner,context}){
+export function commandUI({$,esc,t,pulse,act,editOwner,taskBinding,context}){
   const panel=$('commandCenter'),goal=$('goal')
   let draft=[],draftId='',saving=false,showArchive=false,origin,signature='',form=null,notice='',planKey=''
   const expanded=new Set(),collapsed=new Set()
@@ -38,7 +38,7 @@ export function commandUI({$,esc,t,pulse,act,editOwner,context}){
     for(const el of panel.querySelectorAll('#steps :is(button,textarea,select),#cancelPlan,#priority,#due'))el.disabled=saving
     $('commandFeedback').textContent=t(notice)
   }
-  function step(s,i,m){
+  function step(s,i,m,binding){
     const color=({accepted:'mint',review:'waiting',working:'message',uncertain:'blocked',blocked:'blocked'})[s.state]||'sub'
     const open=form?.id===m.id && form.tag===s.tag
     const check=s.state==='review'
@@ -50,7 +50,7 @@ export function commandUI({$,esc,t,pulse,act,editOwner,context}){
       <p class="ccNote">${esc(s.task)}</p>
       <div class="row"><small class="flex">${esc(s.tag)} ${s.item?' · Item #'+s.item:''}
         ${s.after?' · '+(s.after===-1?t('afterAll'):t('afterStep',{n:s.after})):''}</small>
-        ${action('chat',s.chatId?t('taskChat'):t('homeChat'))}</div>
+        ${binding}${action('chat',s.chatId?t('taskChat'):t('homeChat'))}</div>
       ${history?`<details><summary class="quiet">${t('revisionLog')} · ${s.history.length}</summary>${history}</details>`:''}
       ${s.report?`<p class="ccReport ccNote"><small>${s.manual?t('manualReport'):t('deliveryReport')}</small>${esc(s.report)}</p>`:''}
       ${s.state==='uncertain'?`<p class="quiet">${t('checkChat')}</p>`:''}
@@ -81,7 +81,12 @@ export function commandUI({$,esc,t,pulse,act,editOwner,context}){
       toggleArchive:showArchive?t('hideClosed'):t('archive')+' · '+(all.length-live.length)}
     for(const [id,value] of Object.entries(labels))$(id).textContent=value
     goal.placeholder=t('goalExample')
-    const key=JSON.stringify([locale,all,showArchive,saving,form?.tag,form?.op,data.error])
+    const bindings=new Map(all.flatMap(m=>m.steps).map(s=>{
+      const task=data.tasks.find(row=>row.botId===s.botId &&
+        (s.item ? row.kind==='item' && row.number===s.item : s.chatId && row.id===s.chatId))
+      return [s,taskBinding(task || s)]
+    }))
+    const key=JSON.stringify([locale,all,[...bindings.values()],showArchive,saving,form?.tag,form?.op,data.error])
     if(signature!==key){
       signature=key
       const list=showArchive?all:live
@@ -96,7 +101,7 @@ export function commandUI({$,esc,t,pulse,act,editOwner,context}){
           <div class="ccTrack"><div style="width:${progress}%"></div></div>
           <div class="row"><small class="flex">${m.closed?t('approved'):t('pendingReviews')+' '+review} · ${t('progress')}</small>
           <small style="color:var(--${late?'blocked':'sub'})">${late?t('overdue')+' ':''}${esc(m.due)}</small></div>
-          ${m.steps.map((s,i)=>step(s,i,m)).join('')}</details>`
+          ${m.steps.map((s,i)=>step(s,i,m,bindings.get(s))).join('')}</details>`
       }).join('')||`<div class="ccBlank"><h3>${t('emptyGoals')}</h3><p class="quiet">${t('goalsHint')}</p></div>`
       for(const b of $('missions').querySelectorAll('button'))b.disabled=saving||!!data.error
       if(was)$('missions').querySelector('textarea')?.focus({preventScroll:true})

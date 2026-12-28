@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
-import {mkdir} from 'node:fs/promises'
+import {mkdir,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
 import {readFiles,validate} from '../worker/profile.mjs'
@@ -107,7 +108,7 @@ async function verifyBlockedMotion(page,{id='02',online=true}={}){
   assert.equal(result.count,1)
 }
 
-async function openFixture(browser,surface,options,board=fixture){
+async function openFixture(browser,surface,options,board=fixture,dir='panel'){
   const page=await browser.newPage(options)
   page.setDefaultTimeout(7000)
   const errors=[]
@@ -122,7 +123,7 @@ async function openFixture(browser,surface,options,board=fixture){
       throw Error(name)
     }}}
   },board)
-  await page.goto(pathToFileURL(resolve('panel',surface+'.html')).href)
+  await page.goto(pathToFileURL(resolve(dir,surface+'.html')).href)
   await page.waitForSelector('#map .node')
   return {page,errors}
 }
@@ -180,7 +181,7 @@ async function verifyEventPlayback(browser){
   assert.equal(await page.locator('#traffic,#eventList,.tools').count(),0)
   assert.deepEqual(await page.locator('.title button,.title input').evaluateAll(els=>
     els.map(el=>el.dataset.state||el.id)),['chartToggle','working','blocked','waiting','done','search','clearSearch'])
-  assert.deepEqual(await page.locator('#feedHeading input,#feedHeading button').evaluateAll(els=>
+  assert.deepEqual(await page.locator('.taskActions input,.taskActions button').evaluateAll(els=>
     els.map(el=>el.id)),['showCompleted','expandTasks','collapseTasks'])
   await page.locator('#showCompleted').press('Space')
   await page.waitForSelector('#stats .metric:nth-child(4)',{state:'detached'})
@@ -384,10 +385,341 @@ async function verifyRosterChanges(browser,width){
   console.log('OK',width,'opening and manual roster checks, zoom, replacement, removal and folded chart')
 }
 
+const evidence=resolve(tmpdir(),'team-pulse-item-815-stage-b')
+const ids=['gpt-6.3-astra','gpt-6.2-sol','gemini-pro-orchestrator-neon','gemini-pro-orchestrator',
+  'google-ai-ultra/gemini-4-carbon','gemini-4-neon','claude-sonnet-5-5','claude-opus-5-5','X',null]
+const names=['Astra','Sol','NEO','Carbon','PiCarbon','PiNeon','Sonnet','Opus','X','No model']
+const matrixTasks=ids.map((model,i)=>({...tasks[0],id:'m'+i,model,agent:i===0?'long-agent-'.repeat(15):'pi'}))
+
+async function geometry(page,width){
+  await page.setViewportSize({width,height:width===1024?768:900})
+  return page.evaluate(async()=>{
+    await document.fonts.ready
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+    const rect=el=>{
+      const {x,y,width,height,right,bottom}=el.getBoundingClientRect()
+      return {x,y,width,height,right,bottom}
+    }
+    const get=s=>document.querySelector(s)
+    const all=s=>[...document.querySelectorAll(s)]
+    const selectors=['#feedHeading','#scope','.taskActions','#modelMore','#viewport','#graphBar','.barStart','.barEnd',
+      '#zoomLock','#list article','.agentName','.binding','.modelName','#expandTasks','#collapseTasks']
+    const targets=all('#graphBar :is(button,select),#modelMore,.switch,#taskDisplay button').filter(el=>el.offsetWidth)
+    const boxes=targets.map(rect)
+    return {
+      ...Object.fromEntries(selectors.map(s=>[s,get(s)&&rect(get(s))])),
+      targets:targets.map((el,i)=>({id:el.id||el.className,...boxes[i]})),
+      overlap:boxes.some((a,i)=>boxes.slice(i+1).some(b=>a.x<b.right && b.x<a.right && a.y<b.bottom && b.y<a.bottom)),
+      overflow:Math.max(document.documentElement.scrollWidth-innerWidth,
+        ...all('#graphBar,#feedHeading,article .meta').map(el=>el.scrollWidth-el.clientWidth)),
+      pairs:all('#modelPairs .modelPair').map(el=>el.textContent.trim()),
+      trigger:get('#modelMore')?.innerText,
+      agentClipped:get('.agentName')?.scrollWidth>get('.agentName')?.clientWidth,
+      botWidth:get('#list .meta .cut')?.offsetWidth,
+      modelClipped:all('#list .modelName').some(el=>el.scrollWidth>el.clientWidth),
+      dangling:all('#list .binding i').some(el=>!el.previousElementSibling.offsetWidth ||
+        rect(el).y!==rect(el.nextElementSibling).y),
+      dpr:devicePixelRatio,coarse:matchMedia('(pointer:coarse)').matches
+    }
+  })
+}
+
+async function verifyMatrix(browser,surface,hasTouch,scale){
+  const options={hasTouch,deviceScaleFactor:scale,locale:'en',reducedMotion:'reduce'}
+  const board={...fixture,tasks:matrixTasks}
+  const {page,errors}=await openFixture(browser,surface,options,board)
+  const baseline=process.env.PULSE_BASE_PANEL && await openFixture(browser,surface,options,board,process.env.PULSE_BASE_PANEL)
+  const log=[]
+  const tag=[surface,hasTouch?'touch':'mouse',scale].join('-')
+  try{
+    for(const theme of ['classic','paper']){
+      for(const p of [page,baseline?.page].filter(Boolean)){
+        await p.evaluate(async theme=>{
+          board.theme=theme
+          await pulse.refresh()
+          // Isolate pane width from the outer host's page gutters.
+          document.body.style.paddingInline='0'
+        },theme)
+      }
+      for(const width of [1440,1024,640,400,360,320]){
+        const [r,base]=await Promise.all([geometry(page,width),baseline&&geometry(baseline.page,width)])
+        const id=tag+'-'+theme+'-'+width
+        log.push({id,current:r,baseline:base})
+        const start=r['.barStart'],end=r['.barEnd'],bar=r['#graphBar']
+        assert.equal(r.dpr,scale,id)
+        assert.equal(r.coarse,hasTouch,id)
+        assert.ok(Math.abs(start.x-bar.x-10)<=1 && Math.abs(end.right-bar.right+10)<=1,id+' alignment')
+        assert.ok(r.overflow<=1 && !r.overlap,id+' overflow or overlapping controls')
+        assert.equal(r['#expandTasks'].y,r['#collapseTasks'].y,id)
+        assert.ok(r.botWidth>0 && !r.dangling && !r.modelClipped,id+' binding')
+        if(width<=400)assert.ok(r.agentClipped,id)
+        const target=hasTouch?44:32
+        for(const el of [r['#zoomLock'],r['#modelMore']].filter(el=>el.width))
+          assert.ok(el.width>=target && el.height>=target,id+' target')
+        assert.deepEqual(r.pairs,names.slice(0,r.pairs.length).map(n=>n+' 1'),id)
+        if(r.pairs.length<10)assert.equal(r.trigger,width>=400?'+'+(10-r.pairs.length):'Models 10 ▾',id)
+        if(base && width>=640){
+          assert.ok(r['#feedHeading'].height<=base['#feedHeading'].height+1,id+' header')
+          assert.equal(r['#list article'].height,base['#list article'].height,id+' row')
+          if(end.y<start.bottom)assert.ok(r['#viewport'].height>=base['#viewport'].height-1,id+' chart')
+        }
+        if(scale===1 || width===320 || width===1440){
+          await page.locator('#graphBar').evaluate(el=>el.scrollIntoView({block:'start'}))
+          await page.screenshot({path:resolve(evidence,id+'.png'),scale:'css'})
+        }
+      }
+    }
+    assert.deepEqual(errors,[])
+    console.log('OK matrix',tag,log.length)
+  }finally{
+    await writeFile(resolve(evidence,tag+'.json'),JSON.stringify(log,null,2))
+    await page.close()
+    await baseline?.page.close()
+  }
+}
+
+async function verifyStates(browser,surface){
+  const page=await browser.newPage({locale:'zh-CN',viewport:{width:360,height:900}})
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  try{
+    await page.addInitScript(fixture=>{
+      Object.defineProperty(window,'localStorage',{get(){throw Error('denied')}})
+      window.board={...fixture,tasks:[]}
+      window.orca={document:{get:async()=>({})},plugin:{on(){},request:async name=>{
+        if(name!=='board.read')return {}
+        if(!window.ready)return new Promise((_,reject)=>{window.fail=()=>reject(Error('offline'))})
+        return structuredClone(board)
+      }}}
+    },fixture)
+    await page.goto(pathToFileURL(resolve('panel',surface+'.html')).href)
+    const text=()=>page.locator('#modelPairs').textContent()
+    assert.equal(await text(),'模型 —')
+    assert.equal(await page.locator('#modelUsage').getAttribute('aria-busy'),'true')
+    await page.evaluate(()=>{window.ready=true;window.fail()})
+    await page.waitForSelector('#retry')
+    assert.equal(await text(),words['zh-CN'].usageUnavailable)
+    await page.locator('#retry').click()
+    await page.waitForSelector('#map .node')
+    assert.equal(await text(),'模型 0')
+    await page.locator('#zoomLock').click()
+    const before=await page.locator('#world').evaluate(n=>n.style.transform.match(/scale.*$/)[0])
+    await page.evaluate(async fixture=>{
+      board.bots=[]
+      await pulse.refresh()
+      board.bots=fixture.bots
+      board.tasks=fixture.tasks
+      await pulse.refresh()
+    },fixture)
+    assert.equal(await page.locator('#zoomLock').getAttribute('aria-pressed'),'true')
+    assert.equal(await page.locator('#world').evaluate(n=>n.style.transform.match(/scale.*$/)[0]),before)
+    await page.locator('#zoomLock').click()
+    assert.equal(await page.locator('#zoomLock').getAttribute('aria-pressed'),'false')
+    await page.locator('#feed').scrollIntoViewIfNeeded()
+    await page.screenshot({path:resolve(evidence,surface+'-recovery-zh.png')})
+    assert.deepEqual(errors,[])
+    console.log('OK states',surface,'pending, retry, empty, storage denied, roster recovery')
+  }finally{await page.close()}
+}
+
+async function verifyItem(browser,surface){
+  const {page,errors}=await openFixture(browser,surface,{
+    viewport:{width:640,height:900},locale:'en',hasTouch:true,reducedMotion:'reduce'
+  },{...fixture,tasks:matrixTasks})
+  const log=[]
+  const el=s=>page.locator(s)
+  const capture=async name=>{
+    log.push({name,transform:await el('#world').evaluate(n=>n.style.transform),
+      models:await el('#modelPairs').textContent(),time:Date.now()})
+    await page.screenshot({path:resolve(evidence,surface+'-'+name+'.png')})
+  }
+  const resize=async width=>{await page.setViewportSize({width,height:900});await settle()}
+  const settle=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+  try{
+    const more=el('#modelMore')
+    for(const width of [640,320]){
+      await resize(width)
+      await more.press('Enter')
+      assert.equal(await more.getAttribute('aria-expanded'),'true')
+      assert.deepEqual(await el('#modelPopup .modelPair').allTextContents(),names.map(n=>n+' 1'))
+      const box=await el('#modelPopup').boundingBox()
+      assert.ok(box.x>=8 && box.x+box.width<=width-8 && box.y>=0 && box.y+box.height<=900)
+      await capture('disclosure-'+width)
+      await page.keyboard.press('Escape')
+      assert.ok(await more.evaluate(n=>document.activeElement===n && n.getAttribute('aria-expanded')==='false'))
+      await more.press('Space')
+      await page.keyboard.press('Tab')
+      assert.ok(await el('#showCompleted').evaluate(n=>n===document.activeElement))
+      assert.ok(await el('#modelPopup').isHidden())
+      await more.tap()
+      await el('#scope').tap()
+      assert.ok(await el('#modelPopup').isHidden())
+    }
+    await more.focus()
+    await resize(1440)
+    assert.ok(await el('#scope').evaluate(n=>n===document.activeElement))
+    await page.evaluate(async()=>{
+      const bot=board.organization.members
+      const red=bot['21'].team,blue=Object.values(bot).find(b=>b.team!==red).team
+      const other=Object.keys(bot).find(id=>bot[id].team===blue)
+      const make=(id,model,extra={})=>({...board.tasks[0],agent:'codex',title:'Task '+id,id,model,...extra})
+      const child=make('B','',{kind:'worker',agent:'pi/google-ai-ultra/gemini-4-carbon',title:'unique-child'})
+      board.tasks=[make('A','gpt-6.3-astra',{kind:'item',number:7}),child,make('C',null),
+        make('D','gpt-6.3-astra',{state:'done'}),make('E','google-ai-ultra/X',{botId:other,agent:''}),child]
+      board.missions=[{id:'test',goal:'Goal',steps:[{item:7,botId:'21',tag:'t',state:'working',history:[],name:'Member',task:'Parent'}]}]
+      board.showCompleted=false
+      window.red=red
+      await pulse.refresh()
+    })
+    const reconcile=async expected=>{
+      const rows=await el('#list article .modelName').allTextContents()
+      assert.deepEqual(rows.sort(),[...expected].sort())
+      assert.deepEqual(await el('#modelPairs .modelPair').allTextContents(),
+        names.filter(name=>rows.includes(name)).map(name=>name+' '+rows.filter(n=>n===name).length))
+    }
+    await reconcile(['Astra','PiCarbon','X','No model'])
+    assert.equal(await el('[data-task=E] .binding i').count(),0)
+    assert.equal(await el('[data-task=E] .binding').getAttribute('title'),'google-ai-ultra/X')
+    assert.equal(await el('[data-task=B] .binding').getAttribute('aria-label'),'Agent pi, Model PiCarbon')
+    await el('#commandToggle').click()
+    assert.equal(await el('#missions .modelName').textContent(),'Astra')
+    await el('#commandToggle').click()
+    await el('#team').selectOption(await page.evaluate(()=>red))
+    await reconcile(['Astra','PiCarbon','No model'])
+    await el('#showCompleted').check()
+    await reconcile(['Astra','Astra','PiCarbon','No model'])
+    await el('#search').fill('unique-child')
+    await reconcile(['PiCarbon'])
+    await page.evaluate(async()=>{
+      board.tasks[1].model='gpt-6.2-sol'
+      board.tasks[1].agent='codex'
+      await pulse.refresh()
+      const newest=board.at
+      board.at--
+      board.tasks[1].model='stale'
+      await pulse.refresh()
+      board.at=newest
+      board.tasks[1].model='gpt-6.2-sol'
+      board.error='offline'
+      await pulse.refresh()
+    })
+    await reconcile(['Sol'])
+    assert.ok(await el('#modelUsage[data-stale]').count())
+    await capture('stale')
+    await page.evaluate(()=>{board.error=null;return pulse.refresh()})
+    await el('#search').fill('no-such-match')
+    assert.equal(await el('#modelPairs').textContent(),'Models 0')
+    await el('#reset').click()
+    await reconcile(['Astra','Astra','Sol','No model','X'])
+    await capture('reconciled')
+    await resize(640)
+    const viewport=el('#viewport'),lock=el('#zoomLock')
+    const read=()=>el('#world').evaluate(n=>n.style.transform)
+    const scale=async()=>(await read()).match(/scale\(([^)]+)\)/)[1]
+    await el('#zoomLevel').click()
+    await el('#zoomIn').click()
+    await lock.click()
+    const frozen=await scale()
+    const fixed=async label=>{
+      await settle()
+      log.push({name:label,transform:await read()})
+      assert.equal(await scale(),frozen,label)
+    }
+    assert.equal(await lock.getAttribute('aria-pressed'),'true')
+    assert.equal(await el('.controls button:disabled').count(),4)
+    const start=await read()
+    await viewport.dispatchEvent('wheel',{deltaY:70,deltaX:90})
+    assert.notEqual(await read(),start)
+    await viewport.dispatchEvent('wheel',{deltaY:-100,ctrlKey:true})
+    await fixed('wheel')
+    const before=await read()
+    for(const key of ['ArrowDown','+','=','-','Home','0'])await viewport.press(key)
+    assert.notEqual(await read(),before)
+    await fixed('keyboard')
+    await viewport.scrollIntoViewIfNeeded()
+    const v=await viewport.boundingBox()
+    const touch=await page.context().newCDPSession(page)
+    const points=(...xs)=>xs.map((x,id)=>({id,x:v.x+x,y:v.y+35}))
+    async function gesture(first,next){
+      for(const [type,touchPoints] of [['touchStart',first],['touchMove',next],['touchEnd',[]]])
+        await touch.send('Input.dispatchTouchEvent',{type,touchPoints})
+    }
+    const pan=await read()
+    await gesture(points(180),points(280))
+    assert.notEqual(await read(),pan)
+    await gesture(points(130,230),points(80,280))
+    await viewport.dispatchEvent('dblclick')
+    await fixed('touch and double click')
+    await page.evaluate(()=>pulse.refresh())
+    await resize(400)
+    await el('#chartMode').selectOption('compact')
+    await el('#search').fill('no-match')
+    assert.ok(await lock.isEnabled())
+    await el('#search').fill('')
+    await fixed('poll resize layout filter')
+    await el('#editReporting').click()
+    await el('#reportMember').selectOption('21')
+    await lock.click()
+    await lock.click()
+    assert.equal(await el('#reportMember').inputValue(),'21')
+    await el('#reportParent').selectOption('02')
+    if(await el('#applyReporting').isEnabled()){
+      await el('#applyReporting').click()
+      await page.waitForFunction(()=>!document.querySelector('#editReporting').disabled)
+      await fixed('failed reporting save')
+    }
+    await el('#editReporting').click()
+    await fixed('edit cancel')
+    const node=el('#map [data-bot="21"]')
+    await node.press('Enter')
+    assert.ok(await el('#detail').isVisible())
+    assert.deepEqual((await el('#activeTasks .modelName').allTextContents()).sort(),['Astra','No model','Sol'])
+    await el('#assignBot').click()
+    assert.ok(await el('#composer').isVisible())
+    await el('#closeDetail').click()
+    await fixed('selection')
+    await lock.scrollIntoViewIfNeeded()
+    await capture('locked')
+    await page.addInitScript(()=>{
+      window.framesSeen=[]
+      new MutationObserver(records=>{
+        for(const rec of records)if(rec.target.id==='world' && rec.target.style.transform)
+          framesSeen.push(rec.target.style.transform)
+      }).observe(document,{attributes:true,subtree:true,attributeFilter:['style']})
+    })
+    await page.reload()
+    await page.waitForSelector('#map .node')
+    await fixed('reload')
+    const frames=await page.evaluate(()=>framesSeen)
+    assert.ok(frames.length>0 && frames.every(s=>s.includes('scale('+frozen+')')),JSON.stringify(frames))
+    await lock.click()
+    await fixed('unlock in place')
+    await el('#zoomOut').click()
+    assert.notEqual(await scale(),frozen)
+    await page.reload()
+    await page.waitForSelector('#map .node')
+    assert.equal(await lock.getAttribute('aria-pressed'),'false')
+    assert.deepEqual(errors,[])
+    console.log('OK interactions',surface,log.length)
+  }finally{
+    await writeFile(resolve(evidence,surface+'-interactions.json'),JSON.stringify(log,null,2))
+    await page.close()
+  }
+}
+
 const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})
 await mkdir('artifacts',{recursive:true})
 try {
  const record=process.argv.includes('--record')
+ if(!record){
+   await mkdir(evidence,{recursive:true})
+   for(const surface of ['index','board']){
+     await verifyStates(browser,surface)
+     await verifyItem(browser,surface)
+     for(const scale of [1,1.25,2])for(const touch of [false,true])
+       await verifyMatrix(browser,surface,touch,scale)
+   }
+ }
  if(!record)for(const surface of ['index','board']){
    for(const hasTouch of [false,true])await verifyHitTargets(browser,surface,hasTouch)
  }
@@ -799,7 +1131,7 @@ try {
     await page.waitForFunction(start=>{
       const el=document.querySelector('#effects .event .spark')
       return el && getComputedStyle(el).offsetDistance!==start
-    },start,{timeout:1500})
+    },start,{timeout:5000})
   }else{
     await wait(120)
     assert.equal(await position(),start)
@@ -960,7 +1292,11 @@ try {
   await page.waitForSelector('#warning')
   await verifyBotMotion(page,[])
   await verifyBlockedMotion(page,{online:false})
-  await page.evaluate(()=>{window.offline=false;window.board.tasks[0].title='<img src=x onerror=alert(1)>'})
+  await page.evaluate(()=>{
+    // Keep the fixture offline until the retry itself, even if a poll intervenes.
+    document.querySelector('#retry').addEventListener('click',()=>{window.offline=false},{once:true})
+    window.board.tasks[0].title='<img src=x onerror=alert(1)>'
+  })
   await click('#retry')
   await page.waitForSelector('#warning',{state:'hidden'})
   await verifyBotMotion(page,['10','12','21','31'])

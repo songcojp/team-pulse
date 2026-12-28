@@ -307,14 +307,29 @@ header{flex-wrap:wrap;gap:8px}
 @keyframes particle{0%{offset-distance:0;opacity:0}10%,91%{opacity:1}100%{offset-distance:100%;opacity:0}}
 @keyframes ripple{0%{transform:scale(.7);opacity:0}15%{opacity:1}100%{transform:scale(2.4);opacity:0}}
 @keyframes ignite{0%,100%{opacity:0}15%{opacity:1}50%{opacity:.7}}
-#graphBar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;flex-wrap:wrap}
-.controls{gap:2px;flex:none}
+#graphBar,.barStart,.barEnd,#hint,.lockPair{
+  display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-inline-size:0;max-inline-size:100%
+}
+#graphBar{padding:4px 10px}
+.barStart,.controls,.lockPair{justify-content:flex-start;gap:4px}
+.barStart>*,.controls>*{flex:none}
+.barEnd{margin-inline-start:auto}
+.barEnd,.legend,#hint{justify-content:flex-end}
+.controls{flex-wrap:wrap;max-inline-size:100%}
+.lockPair{flex-wrap:nowrap;position:relative}
 .controls .icon{width:32px;min-height:32px}
+#zoomLock{width:var(--target);height:var(--target);color:var(--sub);flex:none}
+#zoomLock:focus-visible{outline-offset:2px}
+#zoomLock[aria-pressed=true]{background:var(--accent-soft,#193c40);color:var(--accent-text,#99ffe5);box-shadow:inset 0 0 0 1px var(--mint)}
+#zoomLock[aria-pressed=true] .unlocked,#zoomLock[aria-pressed=false] .locked{display:none}
+#lockTip{position:absolute;bottom:calc(100% + 6px);right:0;z-index:3;width:max-content;max-width:min(180px,70cqi);
+  background:var(--card,#151e2b);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;pointer-events:none}
+#zoomLock:not(:hover,:focus-visible)+#lockTip{display:none}
 #zoomLevel{min-width:48px;font-size:12px;color:var(--secondary-text,#d4e2f5)}
 #fit{display:inline-flex;align-items:center;gap:5px;padding:0 8px;color:var(--secondary-text,#c9d9ed);font-size:12px}
 #preview{font-size:12px;min-height:32px;padding:0 10px}
 #preview.playing{background:var(--accent-fill,#86ffe5);color:var(--on-accent,#0c2426)}
-.legend{flex-wrap:wrap;gap:5px 13px;font-size:11px;color:var(--sub)}
+.legend{flex-wrap:wrap;gap:4px 8px;font-size:11px;color:var(--sub)}
 .key{white-space:nowrap}
 .key:before{background:var(--k);box-shadow:0 0 6px color-mix(in srgb,var(--k) 55%,transparent)}
 #hint{color:var(--sub);font-size:11px}
@@ -358,9 +373,33 @@ details[open]>summary:after{transform:rotate(90deg)}
 #detail .empty{padding:13px 0;font-size:12px;text-align:left}
 #detail .empty strong{font-size:13px}
 #feed{margin-top:20px}
-#feedHeading{flex-wrap:nowrap;border-bottom:1px solid var(--line)}
+#feedHeading{border-bottom:1px solid var(--line);position:relative}
+#modelUsage,#modelPairs,.modelPair,#modelMore,#modelMeasure{display:flex;align-items:center;gap:4px}
+#modelUsage{min-inline-size:0;color:var(--sub)}
+#modelPairs:empty{display:none}
+.modelPair{flex:none;white-space:nowrap;font-size:12px;line-height:16px;font-weight:500;color:var(--sub);height:20px;padding-inline:4px}
+.modelPair b{font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
+#modelMore,.measureMore{min-width:var(--target);min-height:var(--target);padding-inline:5px;justify-content:center;
+  color:var(--mint);white-space:nowrap;font-variant-numeric:tabular-nums}
+#modelMeasure{position:absolute;visibility:hidden;width:0;height:0;overflow:hidden;pointer-events:none}
+#modelMeasure>*{flex:none}
+#modelPopup{position:absolute;z-index:4;inline-size:max-content;max-inline-size:calc(100% - 16px);overflow:auto;overscroll-behavior:contain;
+  padding:10px;border-radius:8px;background:var(--card,#151e2b);border:1px solid var(--line);box-shadow:0 5px 24px #0003}
+#modelPopup .modelPair{justify-content:space-between;height:auto;min-height:22px;white-space:normal}
+#modelPopup p{padding:2px 4px 6px;color:var(--text)}
+.binding{display:inline-flex;align-items:center;min-inline-size:0;max-inline-size:100%;color:var(--sub);
+  font-size:12px;line-height:16px;white-space:nowrap;vertical-align:middle}
+.binding>span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
+.binding .modelName{flex-shrink:0;max-inline-size:75%}
+.binding .modelName:only-child{max-inline-size:100%}
+.binding i{margin-inline:4px;font-style:normal;flex:none}
+article .meta{flex-wrap:nowrap}
+article .meta .cut{min-width:min(17%,84px)}
+article .binding{max-inline-size:50%}
+article .meta time{white-space:nowrap}
+.info .rawBinding{overflow-wrap:anywhere}
 .taskActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-width:0;margin-inline-start:auto}
-#taskDisplay{justify-content:flex-end}
+#taskDisplay{justify-content:flex-end;flex-wrap:nowrap}
 #taskDisplay button{
   display:flex;align-items:center;gap:4px;padding:0 6px;min-height:var(--target);color:var(--sub)
 }
@@ -368,11 +407,12 @@ details[open]>summary:after{transform:rotate(90deg)}
 #taskDisplay [aria-disabled=true]{cursor:default}
 #taskDisplay [aria-disabled=true][aria-pressed=false]{background:var(--hover,#ffffff0c);color:var(--sub)}
 #taskDisplay[aria-busy=true] button{cursor:progress}
-@container(max-width:420px){
+@container(max-width:639px){
   #feedHeading{column-gap:4px}
 }
-@container(max-width:310px){
-  #feedHeading{flex-wrap:wrap}
+@container(max-width:480px){
+  #taskDisplay button{padding:0 3px}
+  #taskDisplay svg{display:none}
 }
 @media(pointer:coarse){
   #chart,#feed{--target:44px}
@@ -433,9 +473,6 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   #theme{width:100%;max-width:none}
   #refresh,#openBoard{order:1;flex:1 1 120px;min-height:37px;padding:0 6px;font-size:12px;white-space:normal}
   #total{font-size:11px}
-  #graphBar{padding:7px 9px;gap:5px}
-  .legend{width:100%;gap:5px 10px}
-  #hint{width:100%}
   #feed{margin-top:16px}
   nav{gap:12px}
   .detailTop,#binding,.detailSection{padding:12px}
@@ -452,7 +489,6 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   #sync{font-size:10px}
   #preview{padding:0 7px;gap:4px}
   #fit{padding:0 5px}
-  .controls{gap:0}
   #zoomLevel{min-width:max(42px,var(--target))}
   nav{gap:9px;font-size:12px}
 }
@@ -851,6 +887,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
       </div>
       <p id="graphHelp" class="sr" data-i18n="graphHelp"></p>
       <div id="graphBar">
+        <div class="barStart">
         <div class="controls" role="group" data-label="zoom">
           <button class="icon" id="zoomOut" data-label="zoomOut">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>
@@ -859,10 +896,20 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
           <button class="icon" id="zoomIn" data-label="zoomIn">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
           </button>
+          <div class="lockPair">
           <button id="fit" data-label="fit">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5M9 9h6v6H9z"/></svg>
             <span data-i18n="fit"></span>
           </button>
+          <button type="button" class="icon" id="zoomLock" aria-pressed="false" data-label="lockZoom">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="10" width="16" height="11" rx="2"/>
+              <path class="locked" d="M7 10V7a5 5 0 0 1 10 0v3"/>
+              <path class="unlocked" d="M7 10V7a5 5 0 0 1 10-1"/>
+            </svg>
+          </button>
+          <span id="lockTip" aria-hidden="true"></span>
+          </div>
         </div>
         <button id="preview" class="primary" disabled data-label="previewHelp">
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M6 1 7.7 6.3 13 8l-5.3 1.7L6 15l-1.7-5.3L0 8l4.3-1.7ZM13 0l.8 2.2L16 3l-2.2.8L13 6l-.8-2.2L10 3l2.2-.8Z"/></svg>
@@ -876,12 +923,15 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         <button id="editReporting" type="button" aria-controls="reportEditor" aria-pressed="false"></button>
         <button id="directory" class="link" data-i18n="directory"></button>
         <span id="total"></span>
+        </div>
+        <div class="barEnd">
         <div class="legend">
           <span class="key" style="--k:var(--dispatch)" data-i18n="dispatch"></span>
           <span class="key" style="--k:var(--collaboration)" data-i18n="collaboration"></span>
           <span class="key" style="--k:var(--message)" data-i18n="message"></span>
         </div>
-        <span id="hint" role="status"></span>
+        <span id="hint"></span>
+        </div>
       </div>
       <span class="sr" role="status" id="flowStatus"></span>
     </section>
@@ -965,8 +1015,15 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 </div>
   <section id="feed" aria-labelledby="scope">
     <div id="feedHeading">
-      <h2 id="scope" aria-describedby="scopeHelp"></h2>
+      <h2 id="scope" tabindex="-1" aria-describedby="scopeHelp"></h2>
       <span class="sr" id="scopeHelp" data-i18n="chatsScope"></span>
+      <div id="modelUsage" role="group" aria-describedby="modelScope">
+        <span class="sr" id="modelScope" data-i18n="modelScope"></span>
+        <span id="modelPairs"></span>
+        <button type="button" id="modelMore" hidden aria-expanded="false" aria-controls="modelPopup"></button>
+        <div id="modelPopup" hidden></div>
+        <span id="modelMeasure" inert aria-hidden="true"></span>
+      </div>
       <div class="taskActions">
         <label class="switch"><input id="showCompleted" type="checkbox" role="switch"><span data-i18n="showCompleted"></span></label>
         <div id="taskDisplay" role="group" data-label="taskDisplay" hidden>
