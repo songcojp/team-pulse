@@ -5,6 +5,13 @@ export function teamFor(name,roles=[]) {
   return roles.find(role=>role.name===name)?.team || 'other'
 }
 export const clean = (s,n=128) => typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n) : ''
+export function modelOf(value, agent='') {
+  const text=clean(value)
+  if(!text) return ''
+  const prefix=clean(agent)
+  if(prefix && text.startsWith(prefix+'/')) return clean(text.slice(prefix.length+1))
+  return text
+}
 // Even with --environment local, bot list includes paired machines. Their
 // rows can carry a server/client address instead of a hostId.
 export const local = x => (!x.hostId || x.hostId==='local') && !x.server && !x.client
@@ -46,8 +53,9 @@ export function mapAgents(agents,bots,preferences,now,workspaces) {
     const id=a.orcaSessionId
     const ws=workspaces.find(w=>local(w) && w.id===a.worktreeId)
     if(ws || a.worktreeId.startsWith('folder:')) targets.set(id,a.worktreeId)
+    const agent=clean(a.agent)
     tasks.push({id, botId:bot.id, title:clean(a.title)||bot.name, project:clean(ws?.project||a.workspace),
-      state:a.state, updatedAt, agent:clean(a.agent), pinned:pins.has(id), canFocus:targets.has(id)})
+      state:a.state, updatedAt, agent, model:modelOf(a.model||a.launch?.model,agent), pinned:pins.has(id), canFocus:targets.has(id)})
   }
   const rank={blocked:0,waiting:1,working:2,done:3}
   tasks.sort((a,b)=>Number(b.pinned)-Number(a.pinned)||rank[a.state]-rank[b.state]||b.updatedAt-a.updatedAt)
@@ -81,9 +89,10 @@ export function historyRows(bot,chats,tasks,info=[]) {
   const live=new Map(tasks.filter(t=>t.botId===bot.id).map(t=>[t.id,t]))
   return chats.filter(c=>typeof c.id==='string').map(c=>{
     const task=live.get(c.id), session=meta.get(c.id)
+    const agent=task?.agent || clean(session?.agent || c.agent)
     return {id:c.id,title:task?.title || clean(c.title,150).replace(/^your owner's agent: /i,'') || bot.name,
       state:c.closed?'closed':task?.state || (session?.turn==='settled'?'done':'idle'),
-      agent:task?.agent || clean(session?.agent || c.agent),
+      agent, model:task?.model || modelOf(session?.model || c.model,agent),
       updatedAt:Number(c.lastActivityAt)||task?.updatedAt||0}
   }).sort((a,b)=>b.updatedAt-a.updatedAt)
 }

@@ -175,3 +175,69 @@ test('multi-stage redesign, explicit sequential steps and bounded evidence forwa
   assert.ok(body.length<=4000 && subject.length<=100)
   for(let i=0;i<11;i++)assert.ok(body.includes('R'+i+' '))
 })
+
+test('workload and mergeWork resolve deterministic task models across workers and items without guessing',t=>{
+  const root=mkdtempSync(join(tmpdir(),'pulse-work-models-'))
+  const orch=new DatabaseSync(join(root,'orchestration.db'))
+  const itemsDb=new DatabaseSync(join(root,'bot-items.sqlite'))
+  const sessDb=new DatabaseSync(join(root,'agent-session-domain.db'))
+  t.after(()=>{orch.close();itemsDb.close();sessDb.close();rmSync(root,{recursive:true,force:true})})
+
+  const bot=bots[0]
+  const now=Date.now()
+  orch.exec(`
+    CREATE TABLE tasks(id TEXT,task_title TEXT,display_name TEXT);
+    CREATE TABLE dispatch_contexts(id TEXT,task_id TEXT,creator_orca_session_id TEXT,assignee_orca_session_id TEXT,creator_dispatch_id TEXT,status TEXT,completed_at TEXT,progress_updated_at TEXT,created_at TEXT,host_scope TEXT);
+    CREATE TABLE worker_dispatches(dispatch_id TEXT,worktree_id TEXT,state TEXT,updated_at TEXT,start_options TEXT);
+  `)
+  itemsDb.exec(`
+    CREATE TABLE items(uid TEXT,number INTEGER,owner_bot_id TEXT,chat_id TEXT,status TEXT,title TEXT,last_activity_at INTEGER,closed_at INTEGER);
+    CREATE TABLE item_links(item_uid TEXT,kind TEXT,ref TEXT);
+  `)
+  sessDb.exec('CREATE TABLE agent_session_records(session_id TEXT,record_json TEXT)')
+
+  const addSess=(id,record)=>sessDb.prepare('INSERT INTO agent_session_records VALUES(?,?)').run(id,JSON.stringify(record))
+  addSess('home',{location:{workspaceId:'folder:f0'},provider:'codex',options:{model:'gpt-6.3-astra'}})
+  addSess('item-unknown-chat',{location:{workspaceId:'folder:f0'},provider:'codex',options:{}})
+  addSess('sess-fallback',{location:{workspaceId:'repo:w2'},provider:'pi',options:{model:'pi/google-ai-ultra/gemini-4-carbon'}})
+  addSess('sess-unknown',{location:{workspaceId:'repo:w4'},provider:'codex',options:{}})
+
+  const addItem=(uid,num,chatId,title)=>itemsDb.prepare('INSERT INTO items VALUES(?,?,?,?,?,?,?,?)').run(uid,num,bot.id,chatId,'working',title,now,null)
+  addItem('i1',101,'home','Item with Astra chat')
+  addItem('i2',102,'item-unknown-chat','Item with unknown Codex model')
+  itemsDb.prepare('INSERT INTO item_links VALUES(?,?,?)').run('i1','dispatch','w1')
+
+  const addWorker=(id,sess,opts)=>{
+    orch.prepare('INSERT INTO tasks VALUES(?,?,?)').run('t-'+id,'Task '+id,id)
+    orch.prepare('INSERT INTO dispatch_contexts VALUES(?,?,?,?,?,?,?,?,?,?)').run(id,'t-'+id,'home',sess,null,'dispatched',null,null,new Date(now).toISOString(),'{}')
+    orch.prepare('INSERT INTO worker_dispatches VALUES(?,?,?,?,?)').run(id,'repo:'+id,'ready',new Date(now).toISOString(),JSON.stringify(opts))
+  }
+  // runtime.model takes precedence over launch.effective.model and launch.requested.model
+  addWorker('w1','sess-rt',{agent:'codex',runtime:{model:'codex/gpt-6.2-sol'},launch:{effective:{agent:'codex',model:'gpt-6.3-astra'},requested:{model:'gpt-6-luna'}}})
+  // session options.model is used when runtime/effective are absent; strips redundant pi/ prefix
+  addWorker('w2','sess-fallback',{agent:'pi',launch:{requested:{model:'google-ai-ultra/gemini-4-neon'}}})
+  // launch.requested.model used when runtime, effective, and session options are absent
+  addWorker('w3','sess-req',{agent:'codex',launch:{requested:{model:'gpt-6.2-sol'}}})
+  // genuinely unknown codex worker remains empty string (never guessed)
+  addWorker('w4','sess-unknown',{agent:'codex'})
+
+  const metadata=localMetadata(root)
+  const wl=metadata.workload([bot],now)
+  const targets=new Map()
+  const merged=mergeWork(wl,[{id:bot.id,folder:'f0'}],[],{},[],targets)
+  const byId=new Map(merged.map(r=>[r.id,r]))
+
+  assert.equal(byId.get('dispatch:w1').agent,'codex')
+  assert.equal(byId.get('dispatch:w1').model,'gpt-6.2-sol')
+  assert.equal(byId.get('dispatch:w2').agent,'pi')
+  assert.equal(byId.get('dispatch:w2').model,'google-ai-ultra/gemini-4-carbon')
+  assert.equal(byId.get('dispatch:w3').agent,'codex')
+  assert.equal(byId.get('dispatch:w3').model,'gpt-6.2-sol')
+  assert.equal(byId.get('dispatch:w4').agent,'codex')
+  assert.equal(byId.get('dispatch:w4').model,'')
+  assert.equal(byId.get('item:i1').agent,'codex')
+  assert.equal(byId.get('item:i1').model,'gpt-6.3-astra')
+  assert.equal(byId.get('item:i2').agent,'codex')
+  assert.equal(byId.get('item:i2').model,'')
+  assert.deepEqual(JSON.parse(JSON.stringify(merged)),merged)
+})

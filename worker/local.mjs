@@ -32,7 +32,7 @@ export function localMetadata(root=runtimePaths().data) {
         value ->> '$.launch.options.effort' AS effort,
         value ->> '$.folderWorkspaceId' AS folder
       FROM profile_state_documents, json_each(payload)
-      WHERE domain='bots' AND value ->> '$.hostId'='local'`)
+      WHERE domain='bots' AND coalesce(value ->> '$.hostId','local')='local'`)
     return rows.filter(r=>roster.some(b=>b.id===r.id && b.name===r.name && b.agent===r.agent))
   }
   let previous
@@ -89,10 +89,21 @@ export function localMetadata(root=runtimePaths().data) {
   function sessionInfo(folder,ids) {
     return query('agent-session-domain.db',`
       SELECT session_id AS id, record_json ->> '$.provider' AS agent,
+        record_json ->> '$.options.model' AS model,
         record_json ->> '$.lastTurn.state' AS turn
       FROM agent_session_records
       WHERE session_id IN (SELECT value FROM json_each(?))
         AND record_json ->> '$.location.workspaceId'=?`,JSON.stringify(ids),'folder:'+folder)
+  }
+  function sessionModels(ids) {
+    const unique=[...new Set((ids||[]).filter(Boolean))]
+    if(!unique.length)return []
+    return query('agent-session-domain.db',`
+      SELECT session_id AS id,
+        record_json ->> '$.provider' AS agent,
+        record_json ->> '$.options.model' AS model
+      FROM agent_session_records
+      WHERE session_id IN (SELECT value FROM json_each(?))`,JSON.stringify(unique))
   }
   function contacts(rows,id) {
     const members=new Map()
@@ -155,16 +166,29 @@ export function localMetadata(root=runtimePaths().data) {
     const workers=query('orchestration.db',`
       SELECT d.id,d.creator_orca_session_id creator,d.assignee_orca_session_id session,
         d.creator_dispatch_id parent,d.status,w.worktree_id workspace,w.state,
+        coalesce(nullif(w.start_options ->> '$.runtime.model',''),
+          nullif(w.start_options ->> '$.launch.effective.model','')) model,
+        nullif(w.start_options ->> '$.launch.requested.model','') requestedModel,
+        coalesce(nullif(w.start_options ->> '$.launch.effective.agent',''),
+          nullif(w.start_options ->> '$.agent',''),
+          nullif(w.start_options ->> '$.launch.requested.agent','')) agent,
         substr(coalesce(t.task_title,t.display_name),1,180) title,
         unixepoch(coalesce(d.completed_at,d.progress_updated_at,w.updated_at,d.created_at))*1000 updatedAt
       FROM dispatch_contexts d JOIN tasks t ON t.id=d.task_id
       LEFT JOIN worker_dispatches w ON w.dispatch_id=d.id
       WHERE (d.completed_at IS NULL OR unixepoch(d.completed_at)>=?)
         AND coalesce(d.host_scope->>'$.hostId','local')='local'`,Math.floor(since/1000))
-    const creators=[...new Set(workers.map(w=>w.creator).filter(Boolean))]
-    const sessions=query('agent-session-domain.db',`
-      SELECT session_id,record_json ->> '$.location.workspaceId' AS workspace
-      FROM agent_session_records WHERE session_id IN (SELECT value FROM json_each(?))`,JSON.stringify(creators))
+    const sessionIds=[...new Set([
+      ...workers.map(w=>w.creator),
+      ...workers.map(w=>w.session),
+      ...items.map(i=>i.chatId)
+    ].filter(Boolean))]
+    const sessions=sessionIds.length?query('agent-session-domain.db',`
+      SELECT session_id,
+        record_json ->> '$.location.workspaceId' AS workspace,
+        record_json ->> '$.provider' AS agent,
+        record_json ->> '$.options.model' AS model
+      FROM agent_session_records WHERE session_id IN (SELECT value FROM json_each(?))`,JSON.stringify(sessionIds)):[]
     return {items,workers,sessions}
   }
   function reports(steps){
@@ -185,7 +209,7 @@ export function localMetadata(root=runtimePaths().data) {
       return items.length?items:chats.length?[{tag:s.tag,chatId:chats[0],botId:s.botId}]:[]
     })
   }
-  return {bindings,events,activeCollaborations,sessionInfo,collaborations,organizationSignals,organizationChat,workload,reports}
+  return {bindings,events,activeCollaborations,sessionInfo,sessionModels,collaborations,organizationSignals,organizationChat,workload,reports}
 }
 function eventType(type) {
   if(['handoff','dispatch'].includes(type)) return 'dispatch'
