@@ -38,14 +38,18 @@ export function distinctTasks(tasks) {
 export function usage(tasks,noModel) {
   const buckets = new Map()
   for (const task of tasks) {
-    const {name,rank,raw} = resolveModel(task,noModel)
-    const key = JSON.stringify([rank,name])
-    if (!buckets.has(key)) buckets.set(key,{name,rank,ids:new Set(),count:0})
+    const {agent,name,rank,raw} = resolveModel(task,noModel)
+    const key = JSON.stringify([rank,name,agent])
+    if (!buckets.has(key)) buckets.set(key,{agent,name,rank,ids:new Set(),count:0})
     const bucket = buckets.get(key)
     bucket.count++
     if (raw) bucket.ids.add(raw)
   }
-  return [...buckets.values()].sort((a,b)=>a.rank-b.rank || a.name.localeCompare(b.name,'en'))
+  return [...buckets.values()].sort((a,b)=>
+    a.rank-b.rank ||
+    a.name.localeCompare(b.name,'en') ||
+    (a.agent==='')-(b.agent==='') ||
+    a.agent.localeCompare(b.agent,'en'))
 }
 
 export function zoomKey(board) {

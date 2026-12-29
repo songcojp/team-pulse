@@ -388,19 +388,26 @@ details[open]>summary:after{transform:rotate(90deg)}
 #detail .empty strong{font-size:13px}
 #feed{margin-top:20px}
 #feedHeading{border-bottom:1px solid var(--line);position:relative}
-#modelUsage,#modelPairs,.modelPair,#modelMore,#modelMeasure{display:flex;align-items:center;gap:4px}
-#modelUsage{min-inline-size:0;color:var(--sub)}
+#modelUsage,#modelPairs,.modelPair,#modelMore,.measureMore,#modelMeasure{display:flex;align-items:center;gap:4px}
+#modelUsage,#modelPairs{min-inline-size:0;max-inline-size:100%}
+#modelUsage{color:var(--sub)}
 #modelPairs:empty{display:none}
-.modelPair{flex:none;white-space:nowrap;font-size:12px;line-height:16px;font-weight:500;color:var(--sub);height:20px;padding-inline:4px}
-.modelPair b{font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
+.modelPair{flex:none;white-space:nowrap;font-size:12px;line-height:16px;font-weight:500;color:var(--sub);min-block-size:20px;padding-inline:4px}
+.pairName{display:inline-flex;align-items:center;min-inline-size:0}
+.pairName .agentName{max-inline-size:16ch;overflow:hidden;text-overflow:ellipsis}
+.pairName i{margin-inline:4px;font-style:normal;flex:none}
+.modelPair b{flex:none;font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
 #modelMore,.measureMore{min-width:var(--target);min-height:var(--target);padding-inline:5px;justify-content:center;
-  color:var(--mint);white-space:nowrap;font-variant-numeric:tabular-nums}
+  color:var(--mint);border-radius:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#modelMore[aria-expanded=true]{background:var(--accent-soft,#193c40);color:var(--accent-text,#99ffe5);box-shadow:inset 0 0 0 1px var(--mint)}
 #modelMeasure{position:absolute;visibility:hidden;width:0;height:0;overflow:hidden;pointer-events:none}
 #modelMeasure>*{flex:none}
-#modelPopup{position:absolute;z-index:4;inline-size:max-content;max-inline-size:calc(100% - 16px);overflow:auto;overscroll-behavior:contain;
+#modelPopup{position:absolute;z-index:4;inline-size:max-content;max-inline-size:calc(100% - 16px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
   padding:10px;border-radius:8px;background:var(--card,#151e2b);border:1px solid var(--line);box-shadow:0 5px 24px #0003}
-#modelPopup .modelPair{justify-content:space-between;height:auto;min-height:22px;white-space:normal}
-#modelPopup p{padding:2px 4px 6px;color:var(--text)}
+#modelPopup .modelPair{justify-content:space-between;align-items:baseline;gap:12px;min-block-size:22px;padding-block:2px;white-space:normal}
+#modelPopup .pairName{display:block;flex:1 1 auto;min-inline-size:0;overflow-wrap:anywhere}
+#modelPopup .pairName .agentName{max-inline-size:none;overflow:visible;text-overflow:clip}
+#modelPopup p{padding:2px 4px 6px;color:var(--text);overflow-wrap:break-word}
 .binding{display:inline-flex;align-items:center;min-inline-size:0;max-inline-size:100%;color:var(--sub);
   font-size:12px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:middle}
 .binding>span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
@@ -520,7 +527,8 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 }
 @media(forced-colors:active){
   .node,.metric,.primary,.switch input{border:1px solid ButtonText}
-  [aria-pressed=true]{outline:2px solid Highlight}
+  #modelPopup{border:1px solid CanvasText}
+  [aria-pressed=true],#modelMore[aria-expanded=true]{outline:2px solid Highlight}
   .route,.trail{stroke:CanvasText}
   .switch input{appearance:auto}
   .switch input:before{display:none}

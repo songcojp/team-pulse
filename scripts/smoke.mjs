@@ -406,6 +406,7 @@ const ids=['gpt-6.3-astra','gpt-6.2-sol','gemini-pro-orchestrator-neon','gemini-
   'google-ai-ultra/gemini-4-carbon','gemini-4-neon','claude-sonnet-5-5','claude-opus-5-5','X',null]
 const names=['Astra','Sol','NEO','Carbon','PiCarbon','PiNeon','Sonnet','Opus','X','No model']
 const matrixTasks=ids.map((model,i)=>({...tasks[0],id:'m'+i,model,agent:i===0?'long-agent-'.repeat(15):'pi'}))
+const matrixPairs=matrixTasks.map((t,i)=>`${t.agent}·${names[i]} 1`)
 
 async function geometry(page,width){
   await page.setViewportSize({width,height:width===1024?768:900})
@@ -430,7 +431,7 @@ async function geometry(page,width){
         ...all('#graphBar,#feedHeading,article .meta').map(el=>el.scrollWidth-el.clientWidth)),
       pairs:all('#modelPairs .modelPair').map(el=>el.textContent.trim()),
       trigger:get('#modelMore')?.innerText,
-      agentClipped:get('.agentName')?.scrollWidth>get('.agentName')?.clientWidth,
+      agentClipped:get('#list .agentName')?.scrollWidth>get('#list .agentName')?.clientWidth,
       botWidth:get('#list .meta .cut')?.offsetWidth,
       modelClipped:all('#list .modelName').some(el=>el.scrollWidth>el.clientWidth),
       dangling:all('#list .binding i').some(el=>!el.previousElementSibling.offsetWidth ||
@@ -479,8 +480,8 @@ async function verifyMatrix(browser,surface,hasTouch,scale){
         const target=hasTouch?44:32
         for(const el of (hasTouch?r.targets:[r['#zoomLock'],r['#modelMore']]).filter(el=>el.width))
           assert.ok(el.width>=target && el.height>=target,id+' target '+(el.id||''))
-        assert.deepEqual(r.pairs,names.slice(0,r.pairs.length).map(n=>n+' 1'),id)
-        if(r.pairs.length<10)assert.equal(r.trigger,width>=400?'+'+(10-r.pairs.length):'Models 10 ▾',id)
+        assert.deepEqual(r.pairs,matrixPairs.slice(0,r.pairs.length),id)
+        if(r.pairs.length<10)assert.equal(r.trigger,r.pairs.length===0?'Models 10 ▾':'+'+(10-r.pairs.length),id)
         if(base && width>=640){
           assert.ok(r['#feedHeading'].height<=base['#feedHeading'].height+1,id+' header')
           assert.equal(r['#list article'].height,base['#list article'].height,id+' row')
@@ -564,7 +565,7 @@ async function verifyItem(browser,surface){
       await resize(width)
       await more.press('Enter')
       assert.equal(await more.getAttribute('aria-expanded'),'true')
-      assert.deepEqual(await el('#modelPopup .modelPair').allTextContents(),names.map(n=>n+' 1'))
+      assert.deepEqual(await el('#modelPopup .modelPair').allTextContents(),matrixPairs)
       const box=await el('#modelPopup').boundingBox()
       assert.ok(box.x>=8 && box.x+box.width<=width-8 && box.y>=0 && box.y+box.height<=900)
       await capture('disclosure-'+width)
@@ -578,6 +579,7 @@ async function verifyItem(browser,surface){
       await el('#scope').tap()
       assert.ok(await el('#modelPopup').isHidden())
     }
+    await page.evaluate(async()=>{board.tasks=board.tasks.slice(1,6);await pulse.refresh()})
     await more.focus()
     await resize(1440)
     assert.ok(await el('#scope').evaluate(n=>n===document.activeElement))
@@ -595,12 +597,15 @@ async function verifyItem(browser,surface){
       await pulse.refresh()
     })
     const reconcile=async expected=>{
-      const rows=await el('#list article .modelName').allTextContents()
-      assert.deepEqual(rows.sort(),[...expected].sort())
-      assert.deepEqual(await el('#modelPairs .modelPair').allTextContents(),
-        names.filter(name=>rows.includes(name)).map(name=>name+' '+rows.filter(n=>n===name).length))
+      const expanded=expected.flatMap(entry=>{
+        const idx=entry.lastIndexOf(' ')
+        return Array.from({length:Number(entry.slice(idx+1))},()=>entry.slice(0,idx))
+      })
+      const rows=await el('#list article .binding').allTextContents()
+      assert.deepEqual(rows.sort(),expanded.sort())
+      assert.deepEqual(await el('#modelPairs .modelPair').allTextContents(),expected)
     }
-    await reconcile(['Astra','PiCarbon','X','No model'])
+    await reconcile(['codex·Astra 1','pi·PiCarbon 1','X 1','codex·No model 1'])
     assert.equal(await el('[data-task=E] .binding i').count(),0)
     assert.equal(await el('[data-task=E] .binding').getAttribute('title'),'X')
     assert.equal(await el('[data-task=B] .binding').getAttribute('aria-label'),'Agent pi, Model PiCarbon')
@@ -608,11 +613,11 @@ async function verifyItem(browser,surface){
     assert.equal(await el('#missions .modelName').textContent(),'Astra')
     await el('#commandToggle').click()
     await el('#team').selectOption(await page.evaluate(()=>red))
-    await reconcile(['Astra','PiCarbon','No model'])
+    await reconcile(['codex·Astra 1','pi·PiCarbon 1','codex·No model 1'])
     await el('#showCompleted').check()
-    await reconcile(['Astra','Astra','PiCarbon','No model'])
+    await reconcile(['codex·Astra 2','pi·PiCarbon 1','codex·No model 1'])
     await el('#search').fill('unique-child')
-    await reconcile(['PiCarbon'])
+    await reconcile(['pi·PiCarbon 1'])
     await page.evaluate(async()=>{
       board.tasks[1].model='gpt-6.2-sol'
       board.tasks[1].agent='codex'
@@ -626,14 +631,14 @@ async function verifyItem(browser,surface){
       board.error='offline'
       await pulse.refresh()
     })
-    await reconcile(['Sol'])
+    await reconcile(['codex·Sol 1'])
     assert.ok(await el('#modelUsage[data-stale]').count())
     await capture('stale')
     await page.evaluate(()=>{board.error=null;return pulse.refresh()})
     await el('#search').fill('no-such-match')
     assert.equal(await el('#modelPairs').textContent(),'Models 0')
     await el('#reset').click()
-    await reconcile(['Astra','Astra','Sol','No model','X'])
+    await reconcile(['codex·Astra 2','codex·Sol 1','X 1','codex·No model 1'])
     await capture('reconciled')
     await page.evaluate(async()=>{
       window.savedTasks=board.tasks
@@ -644,7 +649,78 @@ async function verifyItem(browser,surface){
       await pulse.refresh()
     })
     assert.deepEqual(await el('#list article .modelName').allTextContents(),['X','google-ai-ultra/X','google-ai-ultra/Y'])
-    assert.deepEqual(await el('#modelPairs .modelPair').allTextContents(),['google-ai-ultra/X 1','google-ai-ultra/Y 1','X 1'])
+    assert.deepEqual(await el('#modelPairs .modelPair').allTextContents(),['pi·google-ai-ultra/X 1','pi·google-ai-ultra/Y 1','pi·X 1'])
+    // Item 822: multi-agent same-model header disambiguation
+    await page.evaluate(async()=>{
+      const base=board.tasks[0]
+      board.tasks=[
+        {...base,id:'ma1',title:'MA 1',state:'working',agent:'antigravity',model:'gemini-pro-orchestrator'},
+        {...base,id:'ma2',title:'MA 2',state:'working',agent:'pi',model:'gemini-pro-orchestrator'},
+        {...base,id:'ma3',title:'MA 3',state:'working',agent:'',model:'gemini-pro-orchestrator'},
+        {...base,id:'ma4',title:'MA 4',state:'working',agent:'antigravity',model:''},
+        {...base,id:'ma5',title:'MA 5',state:'working',agent:'codex',model:''},
+        {...base,id:'ma6',title:'MA 6',state:'working',agent:'',model:''}
+      ]
+      await pulse.refresh()
+    })
+    assert.deepEqual(await el('#modelPairs .modelPair').allTextContents(),[
+      'antigravity·Carbon 1','pi·Carbon 1','Carbon 1',
+      'antigravity·No model 1','codex·No model 1','No model 1'
+    ])
+    assert.equal(await el('#modelPairs .modelPair').nth(0).getAttribute('title'),'antigravity · gemini-pro-orchestrator')
+    assert.equal(await el('#modelPairs .modelPair').nth(0).getAttribute('aria-label'),'antigravity · Carbon 1 · antigravity · gemini-pro-orchestrator')
+    assert.equal(await el('#modelPairs .modelPair').nth(5).getAttribute('title'),'No model')
+    assert.equal(await el('#modelPairs .modelPair').nth(5).getAttribute('aria-label'),'No model 1')
+    // Item 822: zero-fit overflow trigger shows Models N ▾ even when width >= 400
+    await resize(640)
+    await page.evaluate(async()=>{
+      const base=board.tasks[0]
+      board.tasks=[
+        {...base,id:'zf1',title:'ZF 1',state:'working',agent:'very-long-custom-runtime-agent-name',model:'provider/extremely-long-unmapped-model-identifier-001'},
+        {...base,id:'zf2',title:'ZF 2',state:'working',agent:'pi',model:'provider/extremely-long-unmapped-model-identifier-002'}
+      ]
+      await pulse.refresh()
+    })
+    assert.equal(await el('#modelPairs .modelPair').count(),0)
+    assert.ok(await more.isVisible())
+    assert.equal(await more.textContent(),'Models 2 ▾')
+    // Item 822: open popup clamping, untruncated agent/model strings, 1024 -> 320 resize survival, Escape focus return
+    await page.evaluate(async()=>{
+      const base=board.tasks[0]
+      board.tasks=[
+        ...board.tasks,
+        ...['gpt-6.3-astra','gpt-6.2-sol','gemini-pro-orchestrator-neon','gemini-pro-orchestrator','claude-sonnet-5-5','claude-opus-5-5']
+          .map((model,i)=>({...base,id:'px'+i,title:'PX '+i,state:'working',agent:'antigravity',model}))
+      ]
+      await pulse.refresh()
+    })
+    await resize(1024)
+    await more.press('Enter')
+    assert.equal(await more.getAttribute('aria-expanded'),'true')
+    const popup1024=await el('#modelPopup').evaluate(node=>{
+      const r=node.getBoundingClientRect()
+      const agentNode=node.querySelector('.pairName .agentName')
+      return {
+        x:r.x,right:r.right,scrollWidth:node.scrollWidth,clientWidth:node.clientWidth,
+        text:node.textContent,agentMaxInline:agentNode&&getComputedStyle(agentNode).maxInlineSize
+      }
+    })
+    assert.ok(popup1024.x>=8 && popup1024.right<=1024-8,JSON.stringify(popup1024))
+    assert.ok(popup1024.scrollWidth<=popup1024.clientWidth,JSON.stringify(popup1024))
+    assert.ok(popup1024.text.includes('very-long-custom-runtime-agent-name'))
+    assert.ok(popup1024.text.includes('provider/extremely-long-unmapped-model-identifier-001'))
+    assert.equal(popup1024.agentMaxInline,'none')
+    await resize(320)
+    assert.ok(await el('#modelPopup').isVisible())
+    const popup320=await el('#modelPopup').evaluate(node=>{
+      const r=node.getBoundingClientRect()
+      return {x:r.x,right:r.right,scrollWidth:node.scrollWidth,clientWidth:node.clientWidth}
+    })
+    assert.ok(popup320.x>=8 && popup320.right<=320-8,JSON.stringify(popup320))
+    assert.ok(popup320.scrollWidth<=popup320.clientWidth,JSON.stringify(popup320))
+    await page.keyboard.press('Escape')
+    assert.ok(await el('#modelPopup').isHidden())
+    assert.ok(await more.evaluate(n=>document.activeElement===n && n.getAttribute('aria-expanded')==='false'))
     await page.evaluate(()=>{board.tasks=window.savedTasks;return pulse.refresh()})
     await resize(640)
     const viewport=el('#viewport'),lock=el('#zoomLock')
@@ -753,7 +829,7 @@ async function verifyStageCRegressions(browser,surface){
     try{
       await page.evaluate(()=>document.fonts.ready)
       assert.deepEqual(await page.locator('#list article .modelName').allTextContents(),['X','google-ai-ultra/X','google-ai-ultra/Y'])
-      assert.deepEqual(await page.locator('#modelPairs .modelPair').allTextContents(),['google-ai-ultra/X 1','google-ai-ultra/Y 1','X 1'])
+      assert.deepEqual(await page.locator('#modelPairs .modelPair').allTextContents(),['google-ai-ultra/X 1','pi·google-ai-ultra/Y 1','pi·X 1'])
       assert.equal(await page.locator('#list article .modelName').evaluateAll(els=>els.some(el=>el.scrollWidth>el.clientWidth)),false)
 
       const typo=await page.evaluate(()=>{

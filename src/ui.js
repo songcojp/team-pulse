@@ -1130,11 +1130,12 @@
   function placeUsage() {
     if (popup.hidden) return
     const pane = heading.getBoundingClientRect(), anchor = more.getBoundingClientRect()
+    popup.style.left = '8px'
     const below = innerHeight-anchor.bottom-12, above = anchor.top-12
     const flip = below<popup.scrollHeight+2 && above>below
     popup.style.maxHeight = Math.max(0,flip?above:below)+'px'
-    popup.style.left = clamp(anchor.left-pane.left,8,pane.width-popup.offsetWidth-8)+'px'
-    popup.style.top = (flip ? anchor.top-popup.offsetHeight-4 : anchor.bottom+4)-pane.top+'px'
+    popup.style.left = clamp(anchor.left-pane.left,8,Math.max(8,pane.width-popup.offsetWidth-8))+'px'
+    popup.style.top = ((flip ? anchor.top-popup.offsetHeight-4 : anchor.bottom+4)-pane.top)+'px'
   }
   more.onclick = ()=>{
     if (!popup.hidden) return closeUsage()
@@ -1160,18 +1161,22 @@
     const focused = document.activeElement===more || popup.contains(document.activeElement)
     const width = el=>el.getBoundingClientRect().width
     const style = getComputedStyle(heading)
-    const space = heading.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)
-      -width($('scope'))-width(heading.querySelector('.taskActions'))-2*parseFloat(style.columnGap)
+    const borderX = parseFloat(style.borderLeftWidth)+parseFloat(style.borderRightWidth)
+    const padX = parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)
+    const boxWidth = heading.getBoundingClientRect().width-borderX
+    const space = boxWidth-padX-width($('scope'))-width(heading.querySelector('.taskActions'))
+      -2*parseFloat(style.columnGap)-1
     const n = entries.length
     const widths = [...measure.children].map(width)
-    const buttons = widths.slice(n)
-    let take = n, used = widths.slice(0,n).reduce((a,b)=>a+b+4,0)-4
-    const compact = heading.clientWidth<400
+    const pairWidths = widths.slice(0,n)
+    const plusWidths = widths.slice(n,2*n)
+    let take = n, used = pairWidths.reduce((a,b)=>a+b+4,0)-4
+    const compact = boxWidth<400
     if (used>space && compact) take = 0
     else while (take) {
       const omitted = n-take
-      if (used+(omitted ? buttons[omitted-1]+4 : 0)<=space) break
-      used -= widths[--take]+4
+      if (used+(omitted ? plusWidths[omitted-1]+4 : 0)<=space) break
+      used -= pairWidths[--take]+4
     }
     renderInto('modelPairs',entries.slice(0,take).join(''))
     if (take===n) {
@@ -1180,8 +1185,9 @@
       more.hidden = true
     } else {
       more.hidden = false
-      more.textContent = compact ? t('models')+' '+n+' ▾' : '+'+(n-take)
-      more.setAttribute('aria-label',t('viewUsage')+' · '+more.textContent.replace(' ▾',''))
+      const label = take===0 ? `${t('models')} ${n} ▾` : `+${n-take}`
+      more.textContent = label
+      more.setAttribute('aria-label',`${t('viewUsage')} · ${label.replace(' ▾','')}`)
       placeUsage()
     }
   }
@@ -1196,9 +1202,16 @@
     group.setAttribute('aria-label',t('modelUsage'))
     group.toggleAttribute('data-stale',!!data.error && !unavailable)
     $('modelScope').textContent = t('modelScope')+(data.error?' · '+t('offline'):'')
-    entries = usage(tasks,t('noModel')).map(({name,count,ids})=>{
-      const title = esc([...ids].join(', ') || name)
-      return `<span class="modelPair" role="group" title="${title}" aria-label="${esc(name)} ${count} · ${title}">${esc(name)} <b>${count}</b></span>`
+    entries = usage(tasks,t('noModel')).map(({agent,name,count,ids})=>{
+      const pairLabel = [agent,name].filter(Boolean).join(' · ')
+      const rawList = [...ids].sort((a,b)=>a.localeCompare(b,'en'))
+      const rawTitle = rawList.length
+        ? rawList.map(id=>[agent,id].filter(Boolean).join(' · ')).join(', ')
+        : pairLabel
+      const ariaLabel = rawTitle!==pairLabel
+        ? `${pairLabel} ${count} · ${rawTitle}`
+        : `${pairLabel} ${count}`
+      return `<span class="modelPair" role="group" title="${esc(rawTitle)}" aria-label="${esc(ariaLabel)}"><span class="pairName">${agent?'<span class="agentName">'+esc(agent)+'</span><i aria-hidden="true">·</i>':''}<span class="modelName">${esc(name)}</span></span> <b>${count}</b></span>`
     })
     if (!entries.length) {
       closeUsage()
@@ -1209,7 +1222,9 @@
     }
     const html = entries.join('')
     renderInto('modelPopup','<p>'+esc($('modelScope').textContent)+'</p>'+html)
-    renderInto('modelMeasure',html+entries.map((_,i)=>`<span class="measureMore">+${i+1}</span>`).join(''))
+    renderInto('modelMeasure',html
+      +entries.map((_,i)=>`<span class="measureMore">+${i+1}</span>`).join('')
+      +`<span class="measureMore measureSummary">${esc(`${t('models')} ${entries.length} ▾`)}</span>`)
     fitUsage()
   }
   const usageResize = new ResizeObserver(()=>{if (entries.length) fitUsage()})
