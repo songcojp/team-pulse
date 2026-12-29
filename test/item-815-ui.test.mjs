@@ -115,3 +115,93 @@ test('Stage C CSS and hint sizing stack contracts hold in source templates',()=>
   assert.match(html,/:is\(#zoomOut,#zoomLevel,#zoomIn,#fit,#zoomLock\):disabled[\s\S]*?opacity:1;cursor:not-allowed/)
   assert.match(html,/\.binding\{[^}]*font-size:12px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums/)
 })
+
+function pairCounts(tasks,noModel=words.en.noModel) {
+  const rows = distinctTasks(tasks)
+  const buckets = usage(rows,noModel)
+  assert.equal(buckets.reduce((total,b)=>total+b.count,0),rows.length)
+  return buckets.map(b=>[b.agent,b.name].filter(Boolean).join(' · ')+' '+b.count)
+}
+
+test('Item 822: multi-agent same-model disambiguation orders named agents before unbound agent',()=>{
+  const carbon = [
+    {id:'c1',agent:'',model:'gemini-pro-orchestrator'},
+    {id:'c2',agent:'pi',model:'gemini-pro-orchestrator'},
+    {id:'c3',agent:'antigravity',model:'gemini-pro-orchestrator'}
+  ]
+  assert.deepEqual(pairCounts(carbon),['antigravity · Carbon 1','pi · Carbon 1','Carbon 1'])
+  const sonnet = [
+    {id:'s1',agent:'claude',model:'claude-sonnet-5-5'},
+    {id:'s2',agent:'antigravity',model:'claude-sonnet-5-5'}
+  ]
+  assert.deepEqual(pairCounts(sonnet),['antigravity · Sonnet 1','claude · Sonnet 1'])
+})
+
+test('Item 822: multiple raw IDs merge under the same agent and canonical model',()=>{
+  const rows = [
+    {id:'p1',agent:'pi',model:'google-ai-ultra/gemini-4-carbon'},
+    {id:'p2',agent:'pi',model:'gemini-4-carbon'},
+    {id:'a1',agent:'antigravity',model:'gemini-4-carbon'}
+  ]
+  const buckets = usage(distinctTasks(rows),words.en.noModel)
+  assert.deepEqual(
+    buckets.map(b=>[b.agent,b.name].filter(Boolean).join(' · ')+' '+b.count),
+    ['antigravity · PiCarbon 1','pi · PiCarbon 2']
+  )
+  assert.deepEqual([...buckets[0].ids].sort((a,b)=>a.localeCompare(b,'en')),['gemini-4-carbon'])
+  assert.deepEqual([...buckets[1].ids].sort((a,b)=>a.localeCompare(b,'en')),['gemini-4-carbon','google-ai-ultra/gemini-4-carbon'])
+})
+
+test('Item 822: unbound models stay distinct per agent in en and zh-CN',()=>{
+  const rows = [
+    {id:'u1',agent:'',model:''},
+    {id:'u2',agent:'codex',model:null},
+    {id:'u3',agent:'antigravity',model:'noModel'}
+  ]
+  assert.deepEqual(pairCounts(rows,words.en.noModel),['antigravity · No model 1','codex · No model 1','No model 1'])
+  assert.deepEqual(pairCounts(rows,words['zh-CN'].noModel),['antigravity · 未绑定模型 1','codex · 未绑定模型 1','未绑定模型 1'])
+})
+
+test('Item 822: Song-JP 210-task and 13-open-task ordering and sum invariance',()=>{
+  let nextId = 0
+  const make = (count,openCount,agent,model)=>Array.from({length:count},(_,i)=>({
+    id:'t'+(++nextId),agent,model,state:i<openCount?'working':'done'
+  }))
+  const all210 = [
+    ...make(39,0,'pi','google-ai-ultra/gemini-4-carbon'),
+    ...make(55,8,'antigravity','gemini-pro-orchestrator'),
+    ...make(40,3,'antigravity','gemini-pro-orchestrator-neon'),
+    ...make(1,0,'codex','gpt-6.2-sol'),
+    ...make(75,2,'codex','gpt-6.3-astra')
+  ]
+  assert.equal(all210.length,210)
+  assert.deepEqual(pairCounts(all210),[
+    'codex · Astra 75',
+    'codex · Sol 1',
+    'antigravity · NEO 40',
+    'antigravity · Carbon 55',
+    'pi · PiCarbon 39'
+  ])
+  const open13 = all210.filter(t=>t.state!=='done')
+  assert.equal(open13.length,13)
+  assert.deepEqual(pairCounts(open13),[
+    'codex · Astra 2',
+    'antigravity · NEO 3',
+    'antigravity · Carbon 8'
+  ])
+})
+
+test('Item 822: source templates include pair truncation, popup wrapping, zero-fit summary, and forced-colors rules',()=>{
+  const html=readFileSync('src/index.html','utf8')
+  const ui=readFileSync('src/ui.js','utf8')
+  assert.match(html,/\.pairName\{display:inline-flex;align-items:center;min-inline-size:0\}/)
+  assert.match(html,/\.pairName \.agentName\{max-inline-size:16ch;overflow:hidden;text-overflow:ellipsis\}/)
+  assert.match(html,/#modelPopup \.pairName\{display:block;flex:1 1 auto;min-inline-size:0;overflow-wrap:anywhere\}/)
+  assert.match(html,/#modelPopup \.pairName \.agentName\{max-inline-size:none;overflow:visible;text-overflow:clip\}/)
+  assert.match(html,/@media\(forced-colors:active\)\{[\s\S]*?#modelPopup\{border:1px solid CanvasText\}[\s\S]*?#modelMore\[aria-expanded=true\]\{outline:2px solid Highlight\}/)
+  assert.match(ui,/measureSummary/)
+  assert.match(ui,/take===0/)
+  assert.match(ui,/class="pairName"/)
+  assert.match(ui,/class="agentName"/)
+  assert.match(ui,/class="modelName"/)
+})
