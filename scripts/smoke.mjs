@@ -275,6 +275,7 @@ async function verifyEventPlayback(browser){
         subject:'Live delegated owner handoff',chatSessionId:'s1',hasSubtaskEscalation:true},
       {id:'long-live:reply:'+(now-500),requestId:'long-live',type:'collaboration',kind:'handoff',
         state:'replied',direction:'return',from:'10',to:'owner',fromKind:'bot',toKind:'owner',
+        source:'reply_pulse',
         startedAt:now-3600000,updatedAt:now-500,resolvedAt:now-500,expiresAt:now+9500,
         itemNumber:828,workerCount:0,subject:'Live delegated owner handoff',chatSessionId:'s1'}
     ]
@@ -360,9 +361,153 @@ async function verifyEventPlayback(browser){
     assert.equal(await compFlow.count(),0,'expired pulse must stay tombstoned across repeated polls')
   }
   assert.equal(await page.locator('[data-event-type=collaboration]').count(),0)
+
+  // Stage C Round 1 regressions (P1-1, P1-2, P2-1, P4-1).
+  await page.evaluate(()=>{
+    const now=Date.now()
+    board.activeCollaborations=[
+      {id:'sc-owner',type:'collaboration',kind:'handoff',state:'delegated',direction:'outbound',
+        from:'owner',to:'15',fromKind:'owner',toKind:'bot',startedAt:now-540000,updatedAt:now-30000,
+        lastRepliedAt:now-2000,itemNumber:828,workerCount:1,confidence:'chat_inferred',
+        subject:'Owner handoff',chatSessionId:'s-owner'},
+      {id:'sc-owner:reply',requestId:'sc-owner',type:'collaboration',kind:'handoff',state:'replied',direction:'return',
+        from:'15',to:'owner',fromKind:'bot',toKind:'owner',source:'reply_pulse',
+        startedAt:now-540000,updatedAt:now-2000,resolvedAt:now-2000,expiresAt:now+180000,
+        itemNumber:828,workerCount:0,subject:'Stage B reply',chatSessionId:'s-owner'},
+      {id:'sc-needs',type:'collaboration',kind:'handoff',state:'needs_you',direction:'outbound',
+        from:'02',to:'10',fromKind:'bot',toKind:'bot',startedAt:now-23*3600000,updatedAt:now-23*3600000,
+        itemNumber:807,workerCount:0,confidence:'exact',subject:'Awaiting approval',chatSessionId:'s1'},
+      {id:'sc-act-extra',type:'collaboration',kind:'question',state:'active',direction:'outbound',
+        from:'02',to:'10',fromKind:'bot',toKind:'bot',startedAt:now-120000,updatedAt:now-30000,
+        itemNumber:829,workerCount:0,confidence:'exact',subject:'Confirm order',chatSessionId:'s1'},
+      {id:'sc-del-extra',type:'collaboration',kind:'handoff',state:'delegated',direction:'outbound',
+        from:'02',to:'10',fromKind:'bot',toKind:'bot',startedAt:now-300000,updatedAt:now-60000,
+        itemNumber:830,workerCount:2,confidence:'exact',subject:'Run build',chatSessionId:'s1'},
+      {id:'sc-wait',type:'collaboration',kind:'question',state:'waiting',direction:'outbound',
+        from:'14',to:'23',fromKind:'bot',toKind:'bot',startedAt:now-42*60000,updatedAt:now-42*60000,
+        itemNumber:824,workerCount:0,confidence:'exact',subject:'Waiting export',chatSessionId:'s2'},
+      {id:'sc-act-back',type:'collaboration',kind:'question',state:'active',direction:'outbound',
+        from:'23',to:'14',fromKind:'bot',toKind:'bot',startedAt:now-180000,updatedAt:now-10000,
+        itemNumber:825,workerCount:0,confidence:'exact',subject:'Clarify padding',chatSessionId:'s2'},
+      {id:'sc-queued',type:'collaboration',kind:'handoff',state:'queued',direction:'outbound',
+        from:'00',to:'04',fromKind:'bot',toKind:'bot',startedAt:now-90000,updatedAt:now-90000,
+        itemNumber:831,workerCount:0,confidence:'exact',subject:'Draft changelog',chatSessionId:'s3'},
+      {id:'sc-completed',requestId:'sc-comp-req',type:'collaboration',kind:'handoff',state:'completed',direction:'return',
+        from:'20',to:'15',fromKind:'bot',toKind:'bot',startedAt:now-1800000,updatedAt:now-2000,
+        resolvedAt:now-2000,expiresAt:now+180000,itemNumber:822,workerCount:0,confidence:'exact',
+        subject:'UX contract delivered',chatSessionId:'s4'},
+      {id:'sc-unanswered',requestId:'sc-un-req',type:'collaboration',kind:'question',state:'unanswered',direction:'return',
+        from:'21',to:'15',fromKind:'bot',toKind:'bot',startedAt:now-900000,updatedAt:now-2000,
+        resolvedAt:now-2000,expiresAt:now+180000,itemNumber:822,workerCount:0,confidence:'exact',
+        subject:'Secondary review turn settled without reply',chatSessionId:'s4'}
+    ]
+    return pulse.refresh()
+  })
+  await page.waitForFunction(()=>document.querySelectorAll('#flows .collaborationFlow').length===8)
+  const scCheck=await page.evaluate(()=>{
+    const parseTr=el=>{
+      const m=(el?.getAttribute('transform')||'').match(/translate\(([-0-9.]+)[ ,]+([-0-9.]+)\)/)
+      return m?{x:parseFloat(m[1]),y:parseFloat(m[2])}:null
+    }
+    const cardBox=id=>{
+      const el=id==='owner'?document.querySelector('#map .orgOwner'):document.querySelector(`#map [data-bot="${id}"]`)
+      return {x:el.offsetLeft,y:el.offsetTop,r:el.offsetLeft+el.offsetWidth,b:el.offsetTop+el.offsetHeight}
+    }
+    const distToBox=(pt,box)=>Math.hypot(Math.max(box.x-pt.x,0,pt.x-box.r),Math.max(box.y-pt.y,0,pt.y-box.b))
+    const flowOf=(from,to)=>document.querySelector(`#flows .collaborationFlow[data-from="${from}"][data-to="${to}"]`)
+    const rep=flowOf('15','owner'), comp=flowOf('20','15'), un=flowOf('21','15')
+    const p1_1={
+      repliedStartDist:distToBox(parseTr(rep.querySelector('.flowStart')),cardBox('15')),
+      repliedEndDist:distToBox(parseTr(rep.querySelector('.flowEnd')),cardBox('owner')),
+      completedStartDist:distToBox(parseTr(comp.querySelector('.flowStart')),cardBox('20')),
+      completedEndDist:distToBox(parseTr(comp.querySelector('.flowEnd')),cardBox('15')),
+      unansweredStartCount:un.querySelectorAll('.flowStart').length,
+      unansweredEndToResponder:distToBox(parseTr(un.querySelector('.flowEnd')),cardBox('21')),
+      unansweredEndToRequester:distToBox(parseTr(un.querySelector('.flowEnd')),cardBox('15'))
+    }
+    const states=[...document.querySelectorAll('#flows .flowLinesLayer > .collaborationFlow')].map(el=>el.dataset.state)
+    const bridgeY=el=>{
+      const p=el.querySelector('.flowLine')
+      const len=p.getTotalLength()
+      const hits=[]
+      for(let i=1;i<200;i++){
+        const d0=len*(i/200),d1=len*((i+1)/200)
+        const a=p.getPointAtLength(d0),b=p.getPointAtLength(d1)
+        if(Math.abs(a.y-b.y)<0.1 && Math.abs(a.x-b.x)>1 && a.y>=72 && a.y<=95) hits.push(+a.y.toFixed(2))
+      }
+      return hits.length?hits[Math.floor(hits.length/2)]:null
+    }
+    const bridges={
+      needs:bridgeY(flowOf('02','10')),
+      completed:bridgeY(comp),
+      unanswered:bridgeY(un)
+    }
+    const markers=[
+      ...document.querySelectorAll('#flows .flowBadgesLayer > .flowBadge'),
+      ...document.querySelectorAll('#flows .flowCompletedGlyph')
+    ].map(el=>({cls:el.getAttribute('class'),from:el.dataset.from,to:el.dataset.to,...parseTr(el)}))
+    let minMarkerDist=Infinity
+    for(let i=0;i<markers.length;i++) for(let j=i+1;j<markers.length;j++){
+      minMarkerDist=Math.min(minMarkerDist,Math.hypot(markers[i].x-markers[j].x,markers[i].y-markers[j].y))
+    }
+    const waitBadge=document.querySelector('#flows .flowBadge[data-state="waiting"]')?.textContent||''
+    const unAria=un.getAttribute('aria-label')||''
+    const toggleCount=document.querySelector('#flowsToggle .flowsCount')?.textContent
+    return {p1_1,states,bridges,minMarkerDist:+minMarkerDist.toFixed(2),waitBadge,unAria,toggleCount}
+  })
+  assert.ok(scCheck.p1_1.repliedStartDist<6 && scCheck.p1_1.repliedEndDist<6,'P1-1: replied must start on 15 and end on owner')
+  assert.ok(scCheck.p1_1.completedStartDist<6 && scCheck.p1_1.completedEndDist<6,'P1-1: completed must start on 20 and end on 15')
+  assert.equal(scCheck.p1_1.unansweredStartCount,0,'P1-1: unanswered must omit flowStartPort')
+  assert.ok(scCheck.p1_1.unansweredEndToResponder<6 && scCheck.p1_1.unansweredEndToRequester>50,'P1-1: unanswered slash-disc must sit on responder 21')
+  const stateRank={unanswered:0,completed:1,replied:2,queued:3,waiting:4,delegated:5,active:6,needs_you:7}
+  for(let i=1;i<scCheck.states.length;i++){
+    assert.ok(stateRank[scCheck.states[i-1]]<=stateRank[scCheck.states[i]],`P1-2: .flowLinesLayer order must be unanswered->needs_you, got ${scCheck.states.join(',')}`)
+  }
+  const bys=Object.values(scCheck.bridges)
+  assert.equal(new Set(bys).size,3,`P1-2: shared org.bridge flows must use distinct lanes, got ${JSON.stringify(scCheck.bridges)}`)
+  assert.ok(bys.every(y=>y!==null && y>=78 && y<=90),`P1-2: org.bridge Y must stay in [78,90], got ${JSON.stringify(scCheck.bridges)}`)
+  assert.ok(scCheck.minMarkerDist>=26,`P1-2: markers must be >= 26px apart, got ${scCheck.minMarkerDist}`)
+  assert.equal(scCheck.toggleCount,'9','P2-1: #flowsToggle must exclude companion reply_pulse (9 unique requests)')
+  assert.ok(scCheck.unAria.includes('15 Web Studio to 21 Interface Design'),`P2-1: unanswered aria-label must show requester -> responder, got ${scCheck.unAria}`)
+  assert.ok(scCheck.waitBadge.includes('|| ') && !scCheck.waitBadge.includes('\u2016'),`P4-1: waiting badge must use ASCII ||, got ${scCheck.waitBadge}`)
+
+  // P2-1: Verify All popover deduplicates reply_pulse, shows Just now on pulses, and requester->responder on unanswered.
+  await page.click('#flowsToggle')
+  await page.waitForSelector('#flowPopover:not([hidden])')
+  const allPop=await page.evaluate(()=>({
+    count:document.querySelectorAll('#flowPopover .flowEdgeRow').length,
+    hasReplyPulse:!!document.querySelector('#flowPopover [data-edge="sc-owner:reply"]'),
+    compTime:document.querySelector('#flowPopover [data-edge="sc-completed"] time')?.textContent,
+    unTime:document.querySelector('#flowPopover [data-edge="sc-unanswered"] time')?.textContent,
+    unRoute:document.querySelector('#flowPopover [data-edge="sc-unanswered"] .flowRouteLine')?.textContent?.trim()
+  }))
+  assert.equal(allPop.count,9)
+  assert.equal(allPop.hasReplyPulse,false,'P2-1: All popover must deduplicate live companion reply_pulse')
+  assert.equal(allPop.compTime,'Just now','P2-1: completed pulse must anchor age to resolvedAt')
+  assert.equal(allPop.unTime,'Just now','P2-1: unanswered pulse must anchor age to resolvedAt')
+  assert.equal(allPop.unRoute,'15 Web Studio → 21 Interface Design','P2-1: unanswered route label must read requester -> responder')
+  await page.keyboard.press('Escape')
+
+  // P2-1: Pair inspection on unanswered shows requester -> responder title, and on replied return line still inspects companion pulse.
+  await page.locator('#flows .collaborationFlow[data-from="21"][data-to="15"]').focus()
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('#flowPopover:not([hidden])')
+  assert.ok((await page.locator('#flowPopoverTitle').textContent()).includes('15 Web Studio → 21 Interface Design'))
+  await page.keyboard.press('Escape')
+  await page.locator('#flows .collaborationFlow[data-from="15"][data-to="owner"]').focus()
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('#flowPopover:not([hidden])')
+  assert.equal(await page.locator('#flowPopover [data-edge="sc-owner:reply"]').count(),1,'pair inspection on return line must still show reply_pulse')
+  await page.keyboard.press('Escape')
+
+  // P2-1: Debounced #flowStatus announces unanswered as requester -> responder.
+  await page.waitForTimeout(2700)
+  const unStatus=await page.locator('#flowStatus').textContent()
+  assert.ok(!unStatus.includes('21 Interface Design → 15 Web Studio'),`#flowStatus must not reverse unanswered route: ${unStatus}`)
+
   assert.deepEqual(errors,[])
   await page.close()
-  console.log('OK single event, multi-state flows, coexistence, popover, drag-pan, status debounce, reduced motion, forced colors, pulse exit')
+  console.log('OK single event, multi-state flows, coexistence, popover, drag-pan, status debounce, reduced motion, forced colors, pulse exit, Stage C R1 regressions')
 }
 
 // Check opening, task updates and manual roster refresh independently.

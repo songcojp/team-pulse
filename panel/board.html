@@ -293,7 +293,7 @@ header{flex-wrap:wrap;gap:8px}
   color:var(--collab-unanswered);--flow-w:2.2px;--flow-o:.86;--track-w:4.8px;
   --track-o:calc(var(--collab-track-opacity,.24) * .6);--flow-dash:5 7
 }
-.flowCasing{stroke:var(--canvas,#0e1520);stroke-width:calc(var(--flow-w) + 2.6px);opacity:.92;vector-effect:non-scaling-stroke;pointer-events:none}
+.flowCasing{stroke:var(--canvas,#0e1520);stroke-width:calc(var(--flow-w) + 1.8px);opacity:.92;vector-effect:non-scaling-stroke;pointer-events:none}
 .flowTrack{stroke:currentColor;stroke-width:var(--track-w);opacity:var(--track-o);vector-effect:non-scaling-stroke;pointer-events:none}
 .flowLine{stroke:currentColor;stroke-width:var(--flow-w);opacity:var(--flow-o);stroke-dasharray:var(--flow-dash);vector-effect:non-scaling-stroke;pointer-events:none}
 .flowPort,.flowGlyph{pointer-events:none}
@@ -1868,11 +1868,11 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
     }
   }
 
-  function routeBetween(from,to,offset = 0) {
+  function routeBetween(from,to,offset = 0,bridgeOffset = offset) {
     if (!from || !to || from === to) return null
     const a = graph.positions.get(from), b = graph.positions.get(to)
     if (!a || !b || a === b) return null
-    const port = p => [p.x,p.y+p.h/2+offset]
+    const port = p => [p.x,clamp(p.y+p.h/2+offset,p.y+10,p.y+p.h-10)]
     const lane = p => p.lane+offset
     let points
     if (a.isOwner || b.isOwner) {
@@ -1880,7 +1880,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
       const bot = a.isOwner ? b : a
       const botLane = lane(bot)
       const [botX,botY] = port(bot)
-      const ownerY = owner.y+owner.h/2+offset
+      const ownerY = clamp(owner.y+owner.h/2+bridgeOffset,owner.y+10,owner.y+owner.h-10)
       const leftSide = botLane < owner.x + owner.w/2
       const ownerX = leftSide ? owner.x : owner.x+owner.w
       const clearsHoriz = botLane <= owner.x-10 || botLane >= owner.x+owner.w+10
@@ -1890,7 +1890,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
       if (clearsHoriz && !hitsUnassigned) {
         points = [[ownerX,ownerY],[botLane,ownerY],[botLane,botY],[botX,botY]]
       } else {
-        const y = org.bridge+offset
+        const y = org.bridge+bridgeOffset
         const cornerX = leftSide ? Math.max(4,owner.x-14+offset) : owner.x+owner.w+14+offset
         points = [[ownerX,ownerY],[cornerX,ownerY],[cornerX,y],[botLane,y],[botLane,botY],[botX,botY]]
       }
@@ -1901,7 +1901,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         const x = lane(a)
         points = [[sx,sy],[x,sy],[x,ty],[tx,ty]]
       } else {
-        const y = org.bridge+offset
+        const y = org.bridge+bridgeOffset
         points = [[sx,sy],[lane(a),sy],[lane(a),y],
           [lane(b),y],[lane(b),ty],[tx,ty]]
       }
@@ -2152,7 +2152,49 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
     if (h < 24) return t('flowAgeHours',{n:h})
     return t('flowAgeDays',{n:Math.floor(h/24)})
   }
+  const collabStatePriority = {needs_you:1,active:2,delegated:3,waiting:4,queued:5,replied:6,completed:7,unanswered:8}
+  const persistentCollabStates = new Set(['needs_you','active','delegated','waiting','queued'])
+  const pulseCollabStates = new Set(['replied','completed','unanswered'])
+  function compareCollabOrder(a, b) {
+    const pa = collabStatePriority[a.state] ?? 99
+    const pb = collabStatePriority[b.state] ?? 99
+    if (pa !== pb) return pa - pb
+    const ka = a.kind === 'handoff' ? 0 : 1
+    const kb = b.kind === 'handoff' ? 0 : 1
+    if (ka !== kb) return ka - kb
+    const ua = Number(a.updatedAt) || Number(a.startedAt) || 0
+    const ub = Number(b.updatedAt) || Number(b.startedAt) || 0
+    if (ub !== ua) return ub - ua
+    return String(a.id).localeCompare(String(b.id),'en')
+  }
+  function livePersistentRequestIds(pairs) {
+    const ids = new Set()
+    for (const pair of pairs.values()) {
+      for (const edge of pair.edges) {
+        if (persistentCollabStates.has(edge.state)) {
+          ids.add(String(edge.requestId || edge.id))
+        }
+      }
+    }
+    return ids
+  }
+  function isCompanionReplyPulse(edge, liveIds) {
+    if (edge.state !== 'replied' || edge.direction !== 'return') return false
+    const reqId = String(edge.requestId || (String(edge.id).includes(':reply') ? String(edge.id).split(':reply')[0] : ''))
+    return !!(reqId && liveIds.has(reqId) && (edge.source === 'reply_pulse' || edge.requestId === reqId))
+  }
+  function flowDisplayEndpoints(item) {
+    if (item.state === 'unanswered' && item.direction === 'return') {
+      return {from:item.to,to:item.from}
+    }
+    return {from:item.from,to:item.to}
+  }
+
   function agingHint(edge, wall) {
+    if (pulseCollabStates.has(edge.state)) {
+      const ref = edge.resolvedAt || edge.updatedAt || edge.startedAt || wall
+      return formatAge(Math.max(0, wall - ref))
+    }
     const ageMs = Math.max(0, wall - (edge.startedAt || edge.updatedAt || wall))
     const idleMs = Math.max(0, wall - (edge.updatedAt || edge.startedAt || wall))
     const age = formatAge(ageMs)
@@ -2179,7 +2221,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
       return `${base}${extra ? ' '+extra : ''}`
     }
     if (pair.state==='waiting' && pair.aged) {
-      return `‖ ${compactAge(ageMs)}${extra ? ' '+extra : ''}`
+      return `|| ${compactAge(ageMs)}${extra ? ' '+extra : ''}`
     }
     return extra
   }
@@ -2241,15 +2283,20 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
     const wall = Date.now()
     const allPairs = [...lastPairs.values()]
     const chartW = $('chart').clientWidth || innerWidth
-    const totalEdges = allPairs.reduce((n,p) => n + p.edges.length, 0)
+    const liveIds = livePersistentRequestIds(lastPairs)
+    const allVisibleEdges = allPairs.flatMap(p => p.edges)
+      .filter(e => !isCompanionReplyPulse(e,liveIds))
+      .sort(compareCollabOrder)
+    const totalEdges = allVisibleEdges.length
     const activePair = flowState.mode==='pair' ? lastPairs.get(flowState.pairKey) : null
     const showAll = flowState.mode==='all' || !activePair
     const edges = showAll
-      ? allPairs.flatMap(p => p.edges)
+      ? allVisibleEdges
       : activePair.edges
+    const pairDisplay = activePair ? flowDisplayEndpoints(activePair) : null
     const title = showAll
       ? t('flowPopoverTitle',{count:totalEdges})
-      : t('flowPairTitle',{from:flowPartyName(activePair.from),to:flowPartyName(activePair.to)})
+      : t('flowPairTitle',{from:flowPartyName(pairDisplay.from),to:flowPartyName(pairDisplay.to)})
     if (!flowState.legendUserToggled) {
       flowState.legendOpen = totalEdges===0 || chartW<=639
     }
@@ -2269,6 +2316,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
       if (targetBot && bots.has(targetBot)) {
         chips.push(`<button type="button" class="link" data-key="flow-chat-${esc(edge.id)}" data-chat="${esc(targetBot)}" data-session="${esc(edge.chatSessionId||'')}">${esc(t('chat'))}</button>`)
       }
+      const routeDisplay = flowDisplayEndpoints(edge)
       return `<div class="flowEdgeRow" data-edge="${esc(edge.id)}">
         <div class="flowEdgeMeta">
           <span class="flowKindPill">${esc(kindLabel)}</span>
@@ -2276,13 +2324,13 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
           ${midReply}
           <time class="mono">${esc(timeText)}</time>
         </div>
-        ${showAll ? `<div class="flowRouteLine"><bdi>${esc(flowPartyName(edge.from))}</bdi> → <bdi>${esc(flowPartyName(edge.to))}</bdi></div>` : ''}
+        ${showAll ? `<div class="flowRouteLine"><bdi>${esc(flowPartyName(routeDisplay.from))}</bdi> → <bdi>${esc(flowPartyName(routeDisplay.to))}</bdi></div>` : ''}
         <p class="flowSubject">${esc(edge.subject || t('noSubject'))}</p>
         ${chips.length ? `<div class="flowChipRow">${chips.join('')}</div>` : ''}
       </div>`
     }).join('')
-    const viewAllBtn = !showAll && allPairs.length>1
-      ? `<button type="button" class="link" id="flowViewAll" data-key="flow-all">${esc(t('flowViewAll',{count:allPairs.length}))}</button>` : ''
+    const viewAllBtn = !showAll && (allPairs.length>1 || totalEdges>edges.length)
+      ? `<button type="button" class="link" id="flowViewAll" data-key="flow-all">${esc(t('flowViewAll',{count:totalEdges}))}</button>` : ''
     const endedNotice = flowState.mode==='pair' && !activePair
       ? `<p class="flowPopEmpty">${esc(t('flowEnded'))}</p>` : ''
     const html = `<div class="flowPopHead">
@@ -2460,7 +2508,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   }).observe(flowPopover)
 
   function scheduleFlowStatus(pairs) {
-    const items = [...pairs.values()]
+    const items = [...pairs.values()].sort(compareCollabOrder)
     const sig = items.map(p => [p.from,p.to,p.kind,p.state,p.edges.length].join(':')).sort().join('|')
     if (sig === flowState.statusSig) return
     flowState.statusSig = sig
@@ -2470,8 +2518,9 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
       if (items.length) {
         flowState.hadFlows = true
         const shown = items.slice(0,4).map(p => {
+          const display = flowDisplayEndpoints(p)
           const params = {
-            from:flowPartyName(p.from),to:flowPartyName(p.to),
+            from:flowPartyName(display.from),to:flowPartyName(display.to),
             kind:t(p.kind==='handoff' ? 'flowKindHandoff' : 'flowKindQuestion'),
             state:t(collabStateKeys[p.state] || 'flowStateActive'),
             extra:p.extraCount
@@ -2490,10 +2539,15 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 
   function updateFlowsToggle(pairs) {
     const allPairs = [...pairs.values()]
-    const totalEdges = allPairs.reduce((n,p) => n + p.edges.length, 0)
+    const liveIds = livePersistentRequestIds(pairs)
+    const visibleEdges = allPairs.flatMap(p => p.edges)
+      .filter(e => !isCompanionReplyPulse(e,liveIds))
+      .sort(compareCollabOrder)
+    const totalEdges = visibleEdges.length
     const countEl = flowToggle.querySelector('.flowsCount')
     if (countEl) countEl.textContent = String(totalEdges)
-    const topColor = allPairs.length ? (collabStateColors[allPairs[0].state] || 'var(--collab-active)') : 'var(--idle)'
+    const topState = visibleEdges[0]?.state || allPairs[0]?.state
+    const topColor = topState ? (collabStateColors[topState] || 'var(--collab-active)') : 'var(--idle)'
     flowToggle.dataset.active = String(totalEdges>0)
     flowToggle.style.setProperty('--flow-tone',topColor)
     const label = t('flowSummaryTrigger',{count:totalEdges})
@@ -2568,34 +2622,197 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
     return {linesLayer,badgesLayer}
   }
 
+  function routeSegments(points) {
+    const segs = []
+    for (let i = 0; i < points.length - 1; i++) {
+      const [x1,y1] = points[i], [x2,y2] = points[i+1]
+      if (Math.abs(y1-y2) <= 0.5 && Math.abs(x1-x2) > 1) {
+        segs.push({axis:'h',coord:(y1+y2)/2,min:Math.min(x1,x2),max:Math.max(x1,x2)})
+      } else if (Math.abs(x1-x2) <= 0.5 && Math.abs(y1-y2) > 1) {
+        segs.push({axis:'v',coord:(x1+x2)/2,min:Math.min(y1,y2),max:Math.max(y1,y2)})
+      }
+    }
+    return segs
+  }
+
+  function segmentsOverlap(a, b) {
+    if (a.axis !== b.axis || Math.abs(a.coord - b.coord) > 1.5) return false
+    return Math.min(a.max,b.max) - Math.max(a.min,b.min) > 4
+  }
+
+  function computeFlowOffsets(priorityEntries) {
+    const n = priorityEntries.length
+    const twoWayOff = graph.grouped ? 4 : 5
+    const maxBridge = graph.grouped ? 4 : 5
+    const maxLane = graph.grouped ? 6 : 7
+    const palette = graph.grouped
+      ? [0,-3,3,-6,6,-1.5,1.5,-4.5,4.5]
+      : [0,-3.5,3.5,-7,7,-1.75,1.75,-5.25,5.25]
+    const segList = priorityEntries.map(e => {
+      const base = routeBetween(e.pair.from,e.pair.to,0,0)
+      return base ? routeSegments(base.points) : []
+    })
+    const adj = Array.from({length:n},() => new Set())
+    for (let i = 0; i < n; i++) {
+      const a = priorityEntries[i].pair
+      for (let j = i + 1; j < n; j++) {
+        const b = priorityEntries[j].pair
+        const reverse = a.from === b.to && a.to === b.from
+        const shared = !reverse && segList[i].some(sa => segList[j].some(sb => segmentsOverlap(sa,sb)))
+        if (reverse || shared) {
+          adj[i].add(j)
+          adj[j].add(i)
+        }
+      }
+    }
+    const offsets = new Map()
+    const seen = new Set()
+    for (let i = 0; i < n; i++) {
+      if (seen.has(i)) continue
+      const comp = []
+      const q = [i]
+      seen.add(i)
+      while (q.length) {
+        const cur = q.pop()
+        comp.push(cur)
+        for (const nb of adj[cur]) {
+          if (!seen.has(nb)) { seen.add(nb); q.push(nb) }
+        }
+      }
+      if (comp.length === 1) {
+        offsets.set(priorityEntries[comp[0]].key,{laneOff:0,bridgeOff:0})
+        continue
+      }
+      if (comp.length === 2) {
+        const [ia,ib] = comp
+        const a = priorityEntries[ia], b = priorityEntries[ib]
+        const reverse = a.pair.from === b.pair.to && a.pair.to === b.pair.from
+        const aOff = reverse
+          ? (a.pair.from < a.pair.to ? -twoWayOff : twoWayOff)
+          : (a.key < b.key ? -twoWayOff : twoWayOff)
+        offsets.set(a.key,{laneOff:aOff,bridgeOff:aOff})
+        offsets.set(b.key,{laneOff:-aOff,bridgeOff:-aOff})
+        continue
+      }
+      comp.sort((a,b) => a - b)
+      const assigned = new Map()
+      for (const idx of comp) {
+        const used = [...adj[idx]].filter(nb => assigned.has(nb)).map(nb => assigned.get(nb))
+        let chosen = palette.find(slot => !used.includes(slot))
+        if (chosen === undefined) {
+          let bestDist = -1
+          chosen = 0
+          for (const slot of palette) {
+            const d = used.length ? Math.min(...used.map(u => Math.abs(slot-u))) : Infinity
+            if (d > bestDist) { bestDist = d; chosen = slot }
+          }
+        }
+        assigned.set(idx,chosen)
+        const bridgeOff = +(chosen * (maxBridge / maxLane)).toFixed(2)
+        offsets.set(priorityEntries[idx].key,{laneOff:chosen,bridgeOff})
+      }
+    }
+    return offsets
+  }
+
+  function pickMarkerPoint(points, placedMarkers, preferredRatio = 0.5) {
+    const startIdx = points.length >= 4 ? 1 : 0
+    const endIdx = points.length >= 4 ? points.length - 2 : points.length - 1
+    const segs = []
+    for (let i = startIdx; i < endIdx; i++) {
+      const a = points[i], b = points[i+1]
+      const len = Math.hypot(b[0]-a[0],b[1]-a[1])
+      if (len > 0) segs.push({a,b,len})
+    }
+    if (!segs.length) {
+      segs.push({a:points[0],b:points.at(-1),len:Math.hypot(points.at(-1)[0]-points[0][0],points.at(-1)[1]-points[0][1])})
+    }
+    segs.sort((x,y) => y.len - x.len)
+    const minDistance = pt => placedMarkers.length
+      ? Math.min(...placedMarkers.map(m => Math.hypot(pt.x-m.x,pt.y-m.y)))
+      : Infinity
+    const candidates = []
+    segs.forEach((seg, idx) => {
+      if (idx > 0 && seg.len < 48) return
+      const ratios = idx === 0 ? [preferredRatio,0.32,0.68,0.22,0.78] : [0.5,0.32,0.68]
+      for (const r of ratios) {
+        const pt = {
+          x:+(seg.a[0]+(seg.b[0]-seg.a[0])*r).toFixed(2),
+          y:+(seg.a[1]+(seg.b[1]-seg.a[1])*r).toFixed(2)
+        }
+        candidates.push({pt,dist:minDistance(pt)})
+      }
+    })
+    const clear = candidates.find(c => c.dist >= 26)
+    if (clear) return clear.pt
+    candidates.sort((x,y) => y.dist - x.dist)
+    return candidates[0].pt
+  }
+
+  function reconcileChildOrder(parent, orderedNodes) {
+    for (let i = 0; i < orderedNodes.length; i++) {
+      if (parent.children[i] !== orderedNodes[i]) {
+        parent.insertBefore(orderedNodes[i],parent.children[i] || null)
+      }
+    }
+  }
+
   function drawCollaborations(pairs = collaborations.refresh()) {
     lastPairs = pairs
     const wall = Date.now()
-    const twoWayOffset = graph.grouped ? 4 : 5
     const {linesLayer,badgesLayer} = ensureFlowLayers()
-    const mounted = new Map()
+    const priorityEntries = []
     for (const [key,pair] of pairs) {
       const {from,to} = pair
       if (!from || !to || from===to) continue
+      if (!canRenderEndpoint(from) || !canRenderEndpoint(to)) continue
+      priorityEntries.push({key,pair})
+    }
+    priorityEntries.sort((a,b) => compareCollabOrder(a.pair,b.pair))
+
+    const offsets = computeFlowOffsets(priorityEntries)
+    const placedMarkers = []
+    const mounted = new Map()
+    const planned = []
+    for (const {key,pair} of priorityEntries) {
+      const {from,to} = pair
       const twoWay = pairs.has(JSON.stringify([to,from]))
-      const route = canRenderEndpoint(from) && canRenderEndpoint(to) &&
-        routeBetween(from,to,twoWay ? (from < to ? -twoWayOffset : twoWayOffset) : 0)
+      const off = offsets.get(key) || {laneOff:0,bridgeOff:0}
+      const route = routeBetween(from,to,off.laneOff,off.bridgeOff)
       if (!route) continue
-      const isReturn = pair.direction==='return'
-      const activePts = isReturn ? [...route.points].reverse() : route.points
+      // P1-1: worker/local.mjs and fixtures already set (from,to) = (responder,requester) on return rows.
+      const activePts = route.points
+      const badgeLabel = flowBadgeText(pair, wall)
+      const needsMarker = !!(badgeLabel || pair.state==='completed')
+      const preferredRatio = twoWay ? (from < to ? 0.38 : 0.62) : 0.5
+      const mid = needsMarker
+        ? pickMarkerPoint(activePts,placedMarkers,preferredRatio)
+        : longestInteriorPoint(activePts,preferredRatio)
+      if (needsMarker) {
+        placedMarkers.push(mid)
+        if (badgeLabel && pair.state==='completed') placedMarkers.push({x:mid.x,y:mid.y-15})
+      }
+      planned.push({key,pair,activePts,badgeLabel,mid})
+      mounted.set(key,pair)
+    }
+
+    const orderedGroups = []
+    const orderedBadges = []
+    // Paint in reverse priority order: 8 unanswered (bottom) -> 1 needs_you (top).
+    for (let i = planned.length - 1; i >= 0; i--) {
+      const {key,pair,activePts,badgeLabel,mid} = planned[i]
+      const {from,to} = pair
       const d = roundedPath(activePts)
       const start = activePts[0], nextPt = activePts[1], prevPt = activePts.at(-2), end = activePts.at(-1)
       const startDeg = +(Math.atan2(nextPt[1]-start[1],nextPt[0]-start[0])*180/Math.PI).toFixed(2)
       const endDeg = +(Math.atan2(end[1]-prevPt[1],end[0]-prevPt[0])*180/Math.PI).toFixed(2)
-      const mid = longestInteriorPoint(activePts, twoWay ? (from < to ? 0.38 : 0.62) : 0.5)
-      const badgeLabel = flowBadgeText(pair, wall)
-      const geomSig = [d,pair.kind,pair.state,pair.direction,badgeLabel,pair.aged,pair.stale,locale].join('|')
+      const geomSig = [d,pair.kind,pair.state,pair.direction,badgeLabel,mid.x,mid.y,pair.aged,pair.stale,locale].join('|')
       const kindLabel = t(pair.kind==='handoff' ? 'flowKindHandoff' : 'flowKindQuestion')
       const stateLabel = t(collabStateKeys[pair.state] || 'flowStateActive')
+      const display = flowDisplayEndpoints(pair)
       const ariaLabel = t(pair.extraCount>0 ? 'flowLineAriaMulti' : 'flowLineAria',{
-        from:flowPartyName(from),to:flowPartyName(to),kind:kindLabel,state:stateLabel,extra:pair.extraCount
+        from:flowPartyName(display.from),to:flowPartyName(display.to),kind:kindLabel,state:stateLabel,extra:pair.extraCount
       })
-      mounted.set(key,pair)
       const previous = flows.get(key)
       if (previous?.geomSig === geomSig) {
         previous.group.dataset.exiting = String(!!pair.exiting)
@@ -2604,6 +2821,8 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         previous.group.setAttribute('aria-label',ariaLabel)
         if (previous.badge) previous.badge.dataset.exiting = String(!!pair.exiting)
         previous.mid = mid
+        orderedGroups.push(previous.group)
+        if (previous.badge) orderedBadges.push(previous.badge)
         continue
       }
       const group = document.createElementNS('http://www.w3.org/2000/svg','g')
@@ -2626,7 +2845,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         ? 'M-5.4 0 0-4.3 5.4 0 0 4.3Z'
         : 'M-6.5-4.2 4.5 0-6.5 4.2-3.8 0Z'
       const completedGlyph = pair.state==='completed'
-        ? `<g class="flowGlyph" transform="translate(${mid.x} ${mid.y})"><circle r="6.5" fill="var(--card,#151e2b)" stroke="currentColor" stroke-width="1.6"/><path d="M-2.8 .2-.8 2.3 3.1-2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>` : ''
+        ? `<g class="flowGlyph flowCompletedGlyph" data-from="${esc(from)}" data-to="${esc(to)}" transform="translate(${mid.x} ${mid.y})"><circle r="6.5" fill="var(--card,#151e2b)" stroke="currentColor" stroke-width="1.6"/><path d="M-2.8 .2-.8 2.3 3.1-2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>` : ''
       group.innerHTML = `<path class="route flowCasing" d="${d}"/>
         <path class="route flowTrack" d="${d}"/>
         <path class="route flowLine" d="${d}"/>
@@ -2639,6 +2858,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
       previous?.group.remove()
       previous?.badge?.remove()
       linesLayer.append(group)
+      orderedGroups.push(group)
       let badge = null
       if (badgeLabel) {
         const badgeOffsetY = pair.state==='completed' ? -15 : 0
@@ -2656,6 +2876,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         badge.innerHTML = `<rect x="${-badgeWidth/2}" y="-8" width="${badgeWidth}" height="16" rx="8"/><text y="0.5">${esc(badgeLabel)}</text>`
         bindFlowGroup(badge,key)
         badgesLayer.append(badge)
+        orderedBadges.push(badge)
       }
       flows.set(key,{group,badge,path:d,geomSig,mid})
     }
@@ -2666,6 +2887,8 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         flows.delete(key)
       }
     }
+    reconcileChildOrder(linesLayer,orderedGroups)
+    reconcileChildOrder(badgesLayer,orderedBadges)
     $('flows').setAttribute('aria-hidden',String(mounted.size===0))
     updateFlowsToggle(mounted)
     scheduleFlowStatus(mounted)
