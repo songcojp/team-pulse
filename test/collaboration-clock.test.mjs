@@ -94,7 +94,7 @@ test('correlated terminal phases close only their generation and tombstone late 
 
 test('authoritative reconciliation alone closes tracked work, partial updates retain it',()=>{
   const f=fixture()
-  const activeCollaborations=[start('a'),start('b')]
+  const activeCollaborations=[start('a',0,{endAt:30000}),start('b',0,{endAt:30000})]
   f.send([start('closed')],{activeCollaborations})
   f.advance(22000)
   f.send([],{activeCollaborations:[],partial:true})
@@ -105,6 +105,46 @@ test('authoritative reconciliation alone closes tracked work, partial updates re
   f.expect(0)
   f.send([],{activeCollaborations})
   f.expect(0)
+
+  const g=fixture()
+  const untimed=[start('u1'),start('u2')]
+  g.send([],{activeCollaborations:untimed})
+  g.advance(5000)
+  g.send([],{activeCollaborations:[],partial:true})
+  g.expect(1)
+  g.send([],{activeCollaborations:[]})
+  g.expect(0)
+  g.send([],{activeCollaborations:untimed})
+  g.expect(0)
+})
+
+test('tracked collaborations without endAt obey the 15s fallback and stale Song-JP rows never stick',()=>{
+  const f=fixture()
+  f.send([],{activeCollaborations:[start('q-open',0)],trackingAvailable:true})
+  f.advance(14999)
+  f.expect(1)
+  f.advance(15000)
+  f.expect(0)
+  for (const t of [16800,24000,90000]) {
+    f.advance(t)
+    f.send([start('q-open',0,{phase:'start'})],{activeCollaborations:[start('q-open',0)],trackingAvailable:true})
+    f.expect(0)
+  }
+
+  const g=fixture()
+  const stale=[
+    start('q-11m',-660000),
+    start('h-8d',-8*86400000,{from:'c',to:'d'}),
+    start('h-16d',-16*86400000,{from:'e',to:'f'})
+  ]
+  g.send([],{activeCollaborations:stale,trackingAvailable:true})
+  g.expect(0)
+  g.advance(1800)
+  g.send([],{activeCollaborations:stale,trackingAvailable:true})
+  g.expect(0)
+  g.advance(12000)
+  g.send([],{activeCollaborations:stale,trackingAvailable:true})
+  g.expect(0)
 })
 
 test('loss of tracking falls back to the original start and cannot restart after reconnect',()=>{

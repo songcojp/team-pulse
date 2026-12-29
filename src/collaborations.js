@@ -42,7 +42,10 @@ export function collaborationClock(onChange, clock = {
     const wall = clock.wall(), now = clock.now(), pairs = new Map()
     let next = Infinity
     for (const [id,item] of instances) {
-      const until = item.end ?? (item.tracked ? Infinity : item.at+fallback)
+      // Tracked requests without an explicit endAt still obey the 15s fallback so
+      // orphaned open_bot_requests, unanswered questions, or long-lived handoffs
+      // cannot keep purple collaboration lines permanently connected.
+      const until = item.end ?? item.at+fallback
       const remaining = Math.min(until-wall,item.origin+until-item.at-now)
       if (remaining <= 0) {
         close(id)

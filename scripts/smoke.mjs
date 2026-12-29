@@ -264,9 +264,14 @@ async function verifyEventPlayback(browser){
   await page.evaluate(()=>{
     board.eventsAvailable=true
     board.events=[{id:'history',type:'collaboration',from:'02',to:'10',at:Date.now()}]
-    board.activeCollaborations=[{id:'open',type:'collaboration',from:'02',to:'10',at:Date.now()-3600000}]
+    board.activeCollaborations=[{id:'stale',type:'collaboration',from:'02',to:'10',at:Date.now()-3600000}]
+    return pulse.refresh()
   })
   const flow=page.locator('#flows .collaborationFlow')
+  assert.equal(await flow.count(),0,'stale tracked collaboration must not render')
+  await page.evaluate(()=>{
+    board.activeCollaborations=[{id:'open',type:'collaboration',from:'02',to:'10',at:Date.now()}]
+  })
   await flow.waitFor({state:'attached'})
   assert.ok(await flow.locator('.flowHead').evaluate(node=>
     node.getAnimations().some(animation=>animation.effect.getTiming().iterations===Infinity)))
@@ -276,6 +281,16 @@ async function verifyEventPlayback(browser){
   await page.emulateMedia({reducedMotion:'no-preference'})
   await page.evaluate(()=>{board.activeCollaborations=[]})
   await flow.waitFor({state:'detached'})
+  await page.evaluate(()=>{
+    board.activeCollaborations=[{id:'expiring',type:'collaboration',from:'02',to:'10',at:Date.now()-14200}]
+    return pulse.refresh()
+  })
+  await flow.waitFor({state:'attached'})
+  await flow.waitFor({state:'detached',timeout:4000})
+  for (let i=0;i<3;i++) {
+    await page.evaluate(()=>pulse.refresh())
+    assert.equal(await flow.count(),0,'expired tracked collaboration must stay closed across repeated polls')
+  }
   assert.equal(await page.locator('[data-event-type=collaboration]').count(),0)
   assert.deepEqual(errors,[])
   await page.close()
