@@ -62,6 +62,8 @@ async function checkReadingContrast(page,theme){
     const pairs=['bg','tile'].flatMap(bg=>['text','sub','working','waiting','blocked','done','idle','paused'].map(fg=>[fg,bg]))
     pairs.push(['text','field'],['mint','tile'],['on-accent','mint'],['sub','canvas'])
     for(let i=1;i<=6;i++)pairs.push(['team-'+i,'tile'])
+    const collabs=['collab-queued','collab-active','collab-delegated','collab-waiting','collab-needs-you','collab-replied','collab-completed','collab-unanswered']
+    for(const bg of ['bg','tile','canvas','field'])for(const fg of collabs)pairs.push([fg,bg])
     return pairs.map(([fg,bg])=>{
       const ratio=luminance(fg)/luminance(bg)
       return [fg,bg,Math.max(ratio,1/ratio)]
@@ -264,37 +266,103 @@ async function verifyEventPlayback(browser){
   await page.evaluate(()=>{
     board.eventsAvailable=true
     board.events=[{id:'history',type:'collaboration',from:'02',to:'10',at:Date.now()}]
-    board.activeCollaborations=[{id:'stale',type:'collaboration',from:'02',to:'10',at:Date.now()-3600000}]
+    board.trackingAvailable=true
+    const now=Date.now()
+    board.activeCollaborations=[
+      {id:'long-live',type:'collaboration',kind:'handoff',state:'delegated',direction:'outbound',
+        from:'owner',to:'10',fromKind:'owner',toKind:'bot',startedAt:now-3600000,updatedAt:now-60000,
+        lastRepliedAt:now-500,itemNumber:828,workerCount:1,confidence:'chat_inferred',
+        subject:'Live delegated owner handoff',chatSessionId:'s1',hasSubtaskEscalation:true},
+      {id:'long-live:reply:'+(now-500),requestId:'long-live',type:'collaboration',kind:'handoff',
+        state:'replied',direction:'return',from:'10',to:'owner',fromKind:'bot',toKind:'owner',
+        startedAt:now-3600000,updatedAt:now-500,resolvedAt:now-500,expiresAt:now+9500,
+        itemNumber:828,workerCount:0,subject:'Live delegated owner handoff',chatSessionId:'s1'}
+    ]
     return pulse.refresh()
   })
   const flow=page.locator('#flows .collaborationFlow')
-  assert.equal(await flow.count(),0,'stale tracked collaboration must not render')
-  await page.evaluate(()=>{
-    board.activeCollaborations=[{id:'open',type:'collaboration',from:'02',to:'10',at:Date.now()}]
-  })
-  await flow.waitFor({state:'attached'})
-  assert.ok(await flow.locator('.flowHead').evaluate(node=>
+  await page.waitForFunction(()=>document.querySelectorAll('#flows .collaborationFlow').length===2)
+  const delegated=page.locator('#flows .collaborationFlow[data-from="owner"][data-to="10"][data-state="delegated"]')
+  await delegated.waitFor({state:'attached'})
+  assert.ok((await page.locator('#flows .flowBadge[data-from="owner"][data-to="10"]').textContent()).includes('W1'))
+  assert.ok(await delegated.locator('.flowHead').evaluate(node=>
     node.getAnimations().some(animation=>animation.effect.getTiming().iterations===Infinity)))
-  assert.ok(await flow.locator('.flowLine').evaluate(node=>parseFloat(getComputedStyle(node).strokeWidth)>=3))
-  await page.emulateMedia({reducedMotion:'reduce'})
-  assert.equal(await flow.locator('.flowHead').evaluate(node=>node.getAnimations().length),0)
-  await page.emulateMedia({reducedMotion:'no-preference'})
-  await page.evaluate(()=>{board.activeCollaborations=[]})
-  await flow.waitFor({state:'detached'})
+  assert.ok(await delegated.locator('.flowLine').evaluate(node=>parseFloat(getComputedStyle(node).strokeWidth)>=3))
+
+  // #flowStatus emits 0 duplicate mutations across 3 consecutive unchanged polls.
+  await page.waitForTimeout(2700)
   await page.evaluate(()=>{
-    board.activeCollaborations=[{id:'expiring',type:'collaboration',from:'02',to:'10',at:Date.now()-14200}]
+    window.statusMutations=0
+    window.statusObs=new MutationObserver(()=>{window.statusMutations++})
+    window.statusObs.observe(document.querySelector('#flowStatus'),{childList:true,characterData:true,subtree:true})
+  })
+  for(let i=0;i<3;i++){await page.evaluate(()=>pulse.refresh());await page.waitForTimeout(250)}
+  assert.equal(await page.evaluate(()=>{window.statusObs.disconnect();return window.statusMutations}),0,'#flowStatus must not spam unchanged polls')
+
+  // #flowsToggle click opens #flowPopover, Escape closes and restores focus.
+  await page.click('#flowsToggle')
+  await page.waitForSelector('#flowPopover:not([hidden])')
+  assert.equal(await page.locator('#flowsToggle').getAttribute('aria-expanded'),'true')
+  const popText=await page.locator('#flowPopover').textContent()
+  assert.ok(popText.includes('Item #828') && popText.includes('Inferred from chat') && popText.includes('Subtask issue reported') && popText.includes('Replied ·'))
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#flowPopover',{state:'hidden'})
+  assert.ok(await page.locator('#flowsToggle').evaluate(el=>el===document.activeElement))
+
+  // Fine-pointer hover preview (120ms) opens unpinned popover without stealing focus.
+  await page.click('#fit')
+  const strokePt=()=>delegated.locator('.flowHit').evaluate(path=>{
+    const pt=path.getPointAtLength(path.getTotalLength()*0.5)
+    const m=path.getScreenCTM()
+    return {x:pt.x*m.a+pt.y*m.c+m.e,y:pt.x*m.b+pt.y*m.d+m.f}
+  })
+  const sp=await strokePt()
+  await page.mouse.move(sp.x,sp.y)
+  await page.waitForSelector('#flowPopover:not([hidden])')
+  assert.notEqual(await page.evaluate(()=>document.activeElement?.id),'flowClose')
+  await page.mouse.move(10,10)
+  await page.waitForSelector('#flowPopover',{state:'hidden'})
+
+  // Drag >= 5px starting on a .collaborationFlow pans #viewport without opening #flowPopover.
+  await page.click('#zoomIn')
+  await page.click('#zoomIn')
+  const worldBefore=await page.locator('#world').evaluate(el=>el.style.transform)
+  const sp2=await strokePt()
+  await page.mouse.move(sp2.x,sp2.y)
+  await page.mouse.down()
+  await page.mouse.move(sp2.x+40,sp2.y+25,{steps:5})
+  await page.mouse.up()
+  assert.notEqual(await page.locator('#world').evaluate(el=>el.style.transform),worldBefore,'drag on flow must pan viewport')
+  assert.ok(await page.locator('#flowPopover').isHidden(),'drag on flow must not open popover')
+
+  // reducedMotion & forced-colors checks.
+  await page.emulateMedia({reducedMotion:'reduce'})
+  assert.equal(await delegated.locator('.flowHead').evaluate(node=>node.getAnimations().length),0)
+  await page.emulateMedia({forcedColors:'active'})
+  assert.equal(await delegated.locator('.flowTrack').evaluate(node=>getComputedStyle(node).display),'none')
+  await page.emulateMedia({reducedMotion:'no-preference',forcedColors:'none'})
+
+  // Clear live persistent edge and verify event-anchored completed pulse (12s) exits cleanly and stays tombstoned.
+  await page.evaluate(()=>{
+    const now=Date.now()
+    board.activeCollaborations=[{
+      id:'done-req:completed:'+(now-10600),requestId:'done-req',type:'collaboration',kind:'handoff',
+      state:'completed',direction:'return',from:'10',to:'02',startedAt:now-3600000,
+      updatedAt:now-10600,resolvedAt:now-10600,expiresAt:now+1400,subject:'Completed pulse'
+    }]
     return pulse.refresh()
   })
-  await flow.waitFor({state:'attached'})
-  await flow.waitFor({state:'detached',timeout:4000})
+  const compFlow=page.locator('#flows .collaborationFlow[data-state="completed"]')
+  await compFlow.waitFor({state:'attached'})
+  await compFlow.waitFor({state:'detached',timeout:4000})
   for (let i=0;i<3;i++) {
     await page.evaluate(()=>pulse.refresh())
-    assert.equal(await flow.count(),0,'expired tracked collaboration must stay closed across repeated polls')
+    assert.equal(await compFlow.count(),0,'expired pulse must stay tombstoned across repeated polls')
   }
   assert.equal(await page.locator('[data-event-type=collaboration]').count(),0)
   assert.deepEqual(errors,[])
   await page.close()
-  console.log('OK single event, folded chart, reflow, deduplication, dialog, burst limit, unavailable feed')
+  console.log('OK single event, multi-state flows, coexistence, popover, drag-pan, status debounce, reduced motion, forced colors, pulse exit')
 }
 
 // Check opening, task updates and manual roster refresh independently.
@@ -845,7 +913,7 @@ async function verifyStageCRegressions(browser,surface){
 
       // Focus ring geometry + rendered bottom pixel verification in light theme at 1440x900
       await page.evaluate(async()=>{board.theme='light';await pulse.refresh()})
-      for(const sel of ['#zoomOut','#zoomLevel','#zoomIn','#fit','#zoomLock','#preview','#chartMode','#editReporting','#directory']){
+      for(const sel of ['#zoomOut','#zoomLevel','#zoomIn','#fit','#zoomLock','#preview','#chartMode','#editReporting','#directory','#flowsToggle']){
         await page.locator(sel).focus()
         const ring=await page.evaluate(s=>{
           const el=document.querySelector(s),chart=document.querySelector('#chart')
@@ -942,7 +1010,7 @@ async function verifyStageCRegressions(browser,surface){
       const vpCoarse=await page.evaluate(()=>document.querySelector('#viewport').getBoundingClientRect().height)
       assert.ok(Math.abs(vpCoarse-734)<=1,surface+' coarse 1440 vpHeight '+vpCoarse)
 
-      for(const sel of ['#zoomOut','#zoomLevel','#zoomIn','#fit','#zoomLock','#preview','#chartMode','#editReporting','#directory']){
+      for(const sel of ['#zoomOut','#zoomLevel','#zoomIn','#fit','#zoomLock','#preview','#chartMode','#editReporting','#directory','#flowsToggle']){
         await page.locator(sel).focus()
         const ring=await page.evaluate(s=>{
           const el=document.querySelector(s),chart=document.querySelector('#chart')
@@ -1268,6 +1336,8 @@ try {
         await wait(200)
         assert.deepEqual(await headerColors(),colors,'text and backgrounds should change together')
         await verifyBotMotion(page)
+      } else {
+        await checkReadingContrast(page,theme)
       }
     }
     assert.equal(backgrounds.size,themes.length)

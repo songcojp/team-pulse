@@ -8,10 +8,15 @@
 *{box-sizing:border-box}
 :root{
   color-scheme:only dark;
-  --bg:#0c1018;--tile:#141b27;--line:#293445;--sub:#aabbd0;--text:#edf4ff;
+  --bg:#0c1018;--tile:#141b27;--canvas:#0e1520;--field:#121a26;--card:#151e2b;--on-accent:#082e30;
+  --line:#293445;--sub:#aabbd0;--text:#edf4ff;
   --mint:#65efd0;--working:var(--mint);--blocked:#ff9484;--waiting:#ffce77;
   --done:#adc2ec;--closed:var(--done);--idle:#9aaec8;--paused:#b4a9c8;
-  --dispatch:#6affdc;--collaboration:#c8a1ff;--message:#7ebfff;
+  --collab-queued:#a3bfd1;--collab-active:#33d6ff;--collab-delegated:#2ee6b8;--collab-waiting:#ffda4a;
+  --collab-needs-you:#ff856d;--collab-replied:#5ce6f0;--collab-completed:#58eb8c;--collab-unanswered:#c7a99b;
+  --collab-track-opacity:.24;--rail-opacity:.68;
+  --collaboration:var(--collab-active);--dispatch:var(--collab-delegated);
+  --message:var(--collab-replied);--escalation:var(--collab-needs-you);
   background:var(--bg);color:var(--text);font:13px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif
 }
 body{
@@ -126,6 +131,7 @@ header{flex-wrap:wrap;gap:8px}
 .switch input:checked:before{transform:translateX(14px);background:var(--switch-thumb,#e1fff8)}
 #chart,#detail,#feed{min-width:0}
 #chart{
+  position:relative;
   display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-block-size:0;
   border:1px solid var(--rule,#2b3a4e);border-radius:15px;overflow:hidden;
   background:linear-gradient(135deg,var(--panel,#121d2b),var(--panel,#101621) 68%);isolation:isolate
@@ -144,9 +150,10 @@ header{flex-wrap:wrap;gap:8px}
 #world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 #map,#lines,#flows,#effects{position:absolute;inset:0;width:100%;height:100%}
 #lines,#flows,#effects{overflow:visible;pointer-events:none}
-#lines,#flows{z-index:0}
-#map{z-index:1;pointer-events:none}
-#effects{z-index:2}
+#lines{z-index:0}
+#flows{z-index:1}
+#map{z-index:2;pointer-events:none}
+#effects{z-index:3}
 #graphEmpty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
 .node{
   position:absolute;display:grid;grid-template-columns:32px minmax(0,1fr);grid-template-rows:34px 20px 24px;
@@ -246,17 +253,173 @@ header{flex-wrap:wrap;gap:8px}
 .route{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .eventLine{opacity:.69;stroke-width:1.7;stroke-dasharray:15 5;--step:-20px;vector-effect:non-scaling-stroke}
 .eventLine[data-event-type=message]{stroke-dasharray:2 5;--step:-7px}
-.collaborationFlow{color:var(--collaboration)}
-.flowTrack,.flowLine{stroke:currentColor;vector-effect:non-scaling-stroke}
-.flowTrack{stroke-width:6;opacity:.28}
-.flowLine{stroke-width:3.4}
-.flowPort,.flowHead{fill:var(--beam-core,#fff);stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
-.flowHead{display:none}
+.eventLine[data-event-type=escalation]{stroke-dasharray:6 3 1.5 3;--step:-13.5px}
+.collaborationFlow{
+  color:var(--collab-active);--flow-w:3.2px;--flow-o:1;--track-w:6.8px;
+  --track-o:var(--collab-track-opacity,.24);--flow-dash:none;--dash-step:-20px;
+  cursor:pointer;outline:none
+}
+.collaborationFlow[data-state=queued]{
+  color:var(--collab-queued);--flow-w:2.2px;--flow-o:.88;--track-w:5px;
+  --track-o:calc(var(--collab-track-opacity,.24) * .6);--flow-dash:2 6;--dash-step:-8px
+}
+.collaborationFlow[data-state=active]{
+  color:var(--collab-active);--flow-w:3.2px;--flow-o:1;--track-w:6.8px;
+  --track-o:var(--collab-track-opacity,.24);--flow-dash:none
+}
+.collaborationFlow[data-state=delegated]{
+  color:var(--collab-delegated);--flow-w:3.4px;--flow-o:1;--track-w:7.2px;
+  --track-o:var(--collab-track-opacity,.24);--flow-dash:12 4 3 4;--dash-step:-23px
+}
+.collaborationFlow[data-state=waiting]{
+  color:var(--collab-waiting);--flow-w:2.5px;--flow-o:.92;--track-w:5.6px;
+  --track-o:calc(var(--collab-track-opacity,.24) * .75);--flow-dash:8 6
+}
+.collaborationFlow[data-state=waiting][data-aged=true]{--flow-o:.78}
+.collaborationFlow[data-state=needs_you]{
+  color:var(--collab-needs-you);--flow-w:3.6px;--flow-o:1;--track-w:8px;
+  --track-o:min(.32,calc(var(--collab-track-opacity,.24) + .06));--flow-dash:none
+}
+.collaborationFlow[data-state=needs_you][data-aged=true]{--flow-o:.94;--track-o:.18}
+.collaborationFlow[data-state=replied]{
+  color:var(--collab-replied);--flow-w:2.8px;--flow-o:.96;--track-w:6.4px;
+  --track-o:var(--collab-track-opacity,.24);--flow-dash:10 4
+}
+.collaborationFlow[data-state=completed]{
+  color:var(--collab-completed);--flow-w:3px;--flow-o:.96;--track-w:6.8px;
+  --track-o:var(--collab-track-opacity,.24);--flow-dash:none
+}
+.collaborationFlow[data-state=unanswered]{
+  color:var(--collab-unanswered);--flow-w:2.2px;--flow-o:.86;--track-w:4.8px;
+  --track-o:calc(var(--collab-track-opacity,.24) * .6);--flow-dash:5 7
+}
+.flowCasing{stroke:var(--canvas,#0e1520);stroke-width:calc(var(--flow-w) + 2.6px);opacity:.92;vector-effect:non-scaling-stroke;pointer-events:none}
+.flowTrack{stroke:currentColor;stroke-width:var(--track-w);opacity:var(--track-o);vector-effect:non-scaling-stroke;pointer-events:none}
+.flowLine{stroke:currentColor;stroke-width:var(--flow-w);opacity:var(--flow-o);stroke-dasharray:var(--flow-dash);vector-effect:non-scaling-stroke;pointer-events:none}
+.flowPort,.flowGlyph{pointer-events:none}
+.flowPort[data-fill=hollow]{fill:var(--canvas,#0e1520);stroke:currentColor;stroke-width:2}
+.flowPort[data-fill=solid]{fill:currentColor;stroke:var(--canvas,#0e1520);stroke-width:1.2;stroke-linejoin:round}
+.flowPort[data-fill=core]{fill:var(--beam-core,#fff);stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.flowHead{display:none;offset-path:var(--flight);offset-rotate:auto;pointer-events:none}
+.flowHead[data-kind=question]{fill:var(--beam-core,#fff);stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.flowHead[data-kind=handoff]{fill:var(--beam-core,#fff);stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+.flowHit{stroke:transparent;fill:none;stroke-width:16px;vector-effect:non-scaling-stroke;pointer-events:stroke;cursor:pointer}
+.flowBadge{pointer-events:auto;cursor:pointer}
+.flowBadge rect{fill:var(--card,#151e2b);stroke:currentColor;stroke-width:1.4}
+.flowBadge text{fill:var(--text,#edf4ff);font:650 10px/1 Consolas,"SFMono-Regular",monospace;font-variant-numeric:tabular-nums;text-anchor:middle;dominant-baseline:central;user-select:none}
+.flowBadge.is-hovered rect,.flowBadge:hover rect{stroke-width:2}
+.collaborationFlow:is(:hover,.is-hovered,:focus-visible,[aria-expanded=true]) .flowTrack{opacity:.42;stroke-width:calc(var(--track-w) + 2.5px)}
+.collaborationFlow:focus-visible .flowCasing{stroke:var(--mint);stroke-width:calc(var(--flow-w) + 4.4px);opacity:1}
+.collaborationFlow[data-exiting=true]{opacity:0;transition:opacity 1.2s ease-out}
+@media(pointer:coarse){
+  .flowHit{stroke-width:24px}
+}
 @media(prefers-reduced-motion:no-preference){
   #lines:not(.history) .eventLine{animation:recentTraffic 1.65s linear infinite}
-  .flowHead{display:block;offset-path:var(--flight);offset-rotate:auto;animation:flight 1.2s linear infinite}
-  @keyframes flight{to{offset-distance:100%}}
+  .collaborationFlow[data-state=active] .flowHead{display:block;animation:flowFlight 1.35s cubic-bezier(.35,.05,.65,.95) infinite}
+  .collaborationFlow[data-state=delegated] .flowHead{display:block;animation:flowFlight 1.9s linear infinite}
+  .collaborationFlow[data-state=replied] .flowHead{display:block;animation:flowFlight 1.05s cubic-bezier(.22,.61,.36,1) 3}
+  .collaborationFlow[data-state=completed] .flowHead{display:block;animation:flowFlight .9s ease-out 1}
+  .collaborationFlow[data-state=queued] .flowLine{animation:flowDash 1.8s linear infinite}
+  .collaborationFlow[data-state=delegated] .flowLine{animation:flowDash 1.65s linear infinite}
+  .collaborationFlow[data-state=waiting] .flowTrack{animation:flowBreathe 3.2s ease-in-out infinite}
+  .collaborationFlow[data-state=needs_you] .flowTrack{animation:flowBeacon 2.4s ease-out infinite}
+  .collaborationFlow[data-aged=true] :is(.flowTrack,.flowLine,.flowHead){animation:none!important}
+  @keyframes flowFlight{to{offset-distance:100%}}
+  @keyframes flowDash{to{stroke-dashoffset:var(--dash-step,-20px)}}
+  @keyframes flowBreathe{0%,100%{opacity:.11}50%{opacity:.27}}
+  @keyframes flowBeacon{
+    0%,100%{opacity:.16;stroke-width:6.5px}
+    14%{opacity:.38;stroke-width:9.5px}
+    28%{opacity:.18;stroke-width:7px}
+    42%{opacity:.34;stroke-width:9px}
+  }
   @keyframes recentTraffic{to{stroke-dashoffset:var(--step)}}
+}
+@media(prefers-reduced-motion:reduce){
+  .collaborationFlow :is(.flowTrack,.flowLine,.flowHead){animation:none!important;transition:none!important}
+  .collaborationFlow .flowHead{display:none!important}
+}
+#flowsToggle{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  min-height:var(--target,32px);padding:0 8px;font-size:12px;white-space:nowrap;
+  color:var(--secondary-text,var(--text));border-color:var(--line)
+}
+#flowsToggle[data-active=true]{border-color:var(--flow-tone,var(--collab-active));color:var(--heading,var(--text))}
+#flowsToggle[aria-expanded=true]{background:var(--accent-soft,#193c40);color:var(--accent-text,#99ffe5);box-shadow:inset 0 0 0 1px var(--mint)}
+.flowsDot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--flow-tone,var(--idle))}
+.flowsCount{font-size:12px;font-weight:600}
+.flowsCaret{font-size:10px;opacity:.75;line-height:1}
+@container(max-width:819px){
+  #flowsToggle .flowsLabel{display:none}
+  #flowsToggle{padding:0 7px;gap:4px}
+}
+#graphBar .legend .legendWide{display:inline-flex;align-items:center}
+@container(max-width:1419px){
+  #graphBar .legend .legendWide{display:none}
+}
+@media(pointer:coarse){
+  @container(max-width:1499px){
+    #graphBar .legend .legendWide{display:none}
+  }
+}
+@container(max-width:639px){
+  #graphBar .legend{display:none}
+}
+#flowPopover{
+  position:absolute;z-index:5;inline-size:min(360px,calc(100% - 16px));max-block-size:min(340px,calc(100% - 24px));
+  overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  padding:10px 12px;border-radius:11px;background:var(--card,#151e2b);color:var(--text);
+  border:1px solid var(--accent-border,var(--line));box-shadow:0 12px 34px var(--modal-shadow,#0007);
+  display:grid;gap:8px;font-size:12px;line-height:1.45
+}
+.flowPopHead{display:flex;align-items:center;gap:6px;min-width:0;border-bottom:1px solid var(--rule,var(--line));padding-bottom:6px}
+.flowPopHead h3{flex:1;min-width:0;font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flowPopHead .link{min-height:28px;white-space:nowrap}
+#flowClose{width:28px;min-height:28px;flex:none;color:var(--sub)}
+.flowEdgeList{display:grid;gap:6px}
+.flowEdgeRow{display:grid;gap:4px;padding:7px 8px;border-radius:8px;background:var(--field,var(--bg));border:1px solid var(--rule,var(--line))}
+.flowEdgeMeta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;min-width:0}
+.flowEdgeMeta time{margin-inline-start:auto;font-size:11px;color:var(--sub);white-space:nowrap}
+.flowRouteLine{font-size:11.5px;color:var(--secondary-text,var(--text));font-weight:550;overflow-wrap:anywhere}
+.flowSubject{margin:0;color:var(--text);overflow-wrap:anywhere}
+.flowChipRow{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.flowStatePill,.flowKindPill,.flowChip{
+  display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:999px;
+  font-size:11px;line-height:16px;white-space:nowrap;border:1px solid var(--rule,var(--line));
+  background:var(--card,#151e2b);color:var(--secondary-text,var(--text))
+}
+.flowStatePill{border-color:color-mix(in srgb,var(--k,var(--collab-active)) 55%,var(--rule,var(--line)));color:var(--k,var(--text));font-weight:600}
+.flowStatePill:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--k,currentColor)}
+.flowChip.warn{border-color:var(--caution-border,var(--waiting));color:var(--caution-text,var(--waiting));background:var(--caution-bg,transparent)}
+.flowChip.quiet{color:var(--sub)}
+.flowChipRow .link{margin-inline-start:auto;min-height:26px;padding:0 6px}
+.flowPopEmpty{color:var(--sub);margin:0;padding:4px 0}
+.flowLegendDetails{border-top:1px solid var(--rule,var(--line));padding-top:4px}
+.flowLegendDetails summary{min-height:28px;font-size:11.5px;font-weight:600;color:var(--sub)}
+.flowLegendGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;padding:4px 0 2px}
+.flowLegendSub{grid-column:1/-1;font-size:11px;color:var(--sub);font-weight:600;margin-top:4px}
+.flowLegendSub:first-child{margin-top:0}
+.flowLegendItem{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--secondary-text,var(--text));min-width:0}
+.flowLegendItem svg{flex:none;width:30px;height:14px;overflow:visible}
+@media(max-width:480px){
+  .flowPopHead .link,#flowClose,.flowChipRow .link{min-height:36px}
+}
+@media(forced-colors:active){
+  #lines .route:not(.eventLine){stroke:GrayText;opacity:1}
+  .collaborationFlow{color:CanvasText}
+  .collaborationFlow[data-state=needs_you]{color:Highlight}
+  .collaborationFlow[data-state=active],.collaborationFlow[data-state=delegated]{color:LinkText}
+  .collaborationFlow[data-state=queued],.collaborationFlow[data-state=unanswered]{color:GrayText}
+  .flowCasing{stroke:Canvas;opacity:1}
+  .flowTrack{display:none}
+  .flowLine,.flowPort,.flowHead,.flowGlyph{stroke:currentColor}
+  .flowPort[data-fill=solid],.flowHead[data-kind=handoff]{fill:currentColor;stroke:Canvas}
+  .flowPort[data-fill=hollow],.flowBadge rect{fill:Canvas;stroke:currentColor}
+  .flowBadge text{fill:CanvasText}
+  #flowPopover,.flowStatePill,.flowKindPill,.flowChip{background:Canvas;color:CanvasText;border:1px solid CanvasText;box-shadow:none}
+  #flowsToggle{border:1px solid ButtonText}
+  #flowsToggle[aria-expanded=true]{outline:2px solid Highlight;outline-offset:2px}
 }
 .burst{color:var(--beam);pointer-events:none}
 :where(.burst) :is(.trail,.spark,.ring,.halo,.arrival,.source,.channel,.emitter){
@@ -556,7 +719,7 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 #map .nodeMeta{color:var(--secondary-text,#c1d0e6)}
 #map .nodeTask{padding-top:3px;font-size:11.5px}
 #map .node.dim:not(:hover,:focus-visible,[aria-pressed=true]){opacity:var(--dimmed,.45)}
-#lines .route:not(.eventLine){stroke-width:1.8;opacity:.76;vector-effect:non-scaling-stroke}
+#lines .route:not(.eventLine){stroke-width:1.6;opacity:var(--rail-opacity,.68);vector-effect:non-scaling-stroke}
 @media(forced-colors:active){
   .orgOwner,.orgCount{border:1px solid ButtonText;color:CanvasText;background:Canvas}
 }
@@ -599,8 +762,11 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 #sendResult.ok{color:var(--mint)}
 #collabList{max-height:min(380px,45vh);overflow:auto;scrollbar-width:thin}
 .collabRow{padding:9px 0;border-top:1px solid var(--line);font-size:12px}
-.collabRow .meta{justify-content:space-between;padding:0 0 4px}
+.collabRow .meta{justify-content:space-between;padding:0 0 4px;flex-wrap:wrap;gap:4px 6px}
+.collabRow .meta .row{gap:5px;flex-wrap:wrap}
 .collabRow .key{color:var(--k)}
+.collabRow .flowStatePill,.collabRow .flowChip{font-size:10.5px;line-height:15px}
+.collabRow .collabSelf{color:var(--sub);font-size:11px}
 .collabRow p{margin-top:3px;color:var(--sub);white-space:pre-wrap}
 @media(max-width:480px){
   #ownerEditor{padding:10px}
@@ -945,17 +1111,26 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         </select>
         <button id="editReporting" type="button" aria-controls="reportEditor" aria-pressed="false"></button>
         <button id="directory" class="link" data-i18n="directory"></button>
+        <button type="button" id="flowsToggle" class="secondary" aria-expanded="false" aria-controls="flowPopover">
+          <span class="flowsDot" aria-hidden="true"></span>
+          <span class="flowsLabel" data-i18n="flowsShort"></span>
+          <span class="flowsCount mono">0</span>
+          <span class="flowsCaret" aria-hidden="true">▾</span>
+        </button>
         <span id="total"></span>
         </div>
         <div class="barEnd">
         <div class="legend">
-          <span class="key" style="--k:var(--dispatch)" data-i18n="dispatch"></span>
-          <span class="key" style="--k:var(--collaboration)" data-i18n="collaboration"></span>
-          <span class="key" style="--k:var(--message)" data-i18n="message"></span>
+          <span class="key legendCore" style="--k:var(--collab-active)" data-i18n="flowStateActive"></span>
+          <span class="key legendWide" style="--k:var(--collab-delegated)" data-i18n="flowStateDelegated"></span>
+          <span class="key legendWide" style="--k:var(--collab-waiting)" data-i18n="flowStateWaiting"></span>
+          <span class="key legendCore" style="--k:var(--collab-needs-you)" data-i18n="flowStateNeedsYou"></span>
+          <span class="key legendWide" style="--k:var(--collab-replied)" data-i18n="flowStateReplied"></span>
         </div>
         <span id="hint" role="status"></span>
         </div>
       </div>
+      <div id="flowPopover" role="region" aria-labelledby="flowPopoverTitle" hidden></div>
       <span class="sr" role="status" id="flowStatus"></span>
     </section>
     <dialog id="detail" aria-labelledby="detailName">
