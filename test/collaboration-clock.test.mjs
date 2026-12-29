@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {collaborationClock} from '../src/collaborations.js'
+import {collaborationClock,PULSE_MS,EXIT_FADE_MS} from '../src/collaborations.js'
 
 const start = (id,at=0,extra={}) => ({id,at,type:'collaboration',from:'a',to:'b',...extra})
 const finish = (requestId,phase='reply',generation=1) =>
@@ -21,18 +21,18 @@ function fixture() {
   function advance(at,run=true) {
     wall+=at-time
     time=at
-    if (run) for (const [fn,next] of timers) if (time>=next) {
+    if (run) for (const [fn,next] of [...timers]) if (time>=next) {
       timers.delete(fn)
       fn()
     }
   }
-  return {expect,advance,timers,dispose:clock.dispose,
+  return {expect,advance,timers,dispose:clock.dispose,current:()=>current,
     resume(){current=clock.refresh()},
     sleep(ms){wall+=ms},
     send(events=[],other={}){current=clock.update({events,eventsAvailable:true,...other})}}
 }
 
-test('start and end are half-open, even on a replay with a changed timestamp',()=>{
+test('untracked start and end are half-open, even on a replay with a changed timestamp',()=>{
   const f=fixture()
   f.send([start('a',100)])
   f.expect(0)
@@ -49,7 +49,7 @@ test('start and end are half-open, even on a replay with a changed timestamp',()
   assert.equal(f.timers.size,0)
 })
 
-test('known deadline outlives the fallback and the first valid end wins',()=>{
+test('known deadline outlives fallback and first valid end wins on legacy rows',()=>{
   const f=fixture()
   f.send([start('a',0,{endAt:22000})])
   f.advance(15000)
@@ -61,18 +61,111 @@ test('known deadline outlives the fallback and the first valid end wins',()=>{
   f.expect(0)
 })
 
-test('independent same-pair instances and opposing direction schedule nearest expiry',()=>{
+test('persistent live states stay mounted past 15s, 60s, and 30m and close cleanly without tombstoning',()=>{
+  for(const state of ['needs_you','active','delegated','waiting','queued']) {
+    const f=fixture()
+    const row = start('live-'+state,0,{state,kind:'handoff',startedAt:0,updatedAt:0,workerCount:state==='delegated'?2:0})
+    f.send([],{activeCollaborations:[row],trackingAvailable:true})
+    f.expect(1)
+    for(const t of [15000,60000,1800000]) {
+      f.advance(t)
+      f.send([],{activeCollaborations:[row],trackingAvailable:true})
+      f.expect(1)
+    }
+    const pair = [...f.current().values()][0]
+    assert.equal(pair.state,state)
+    assert.equal(pair.aged,state==='waiting'||state==='needs_you')
+    f.send([],{activeCollaborations:[],trackingAvailable:true})
+    f.expect(0)
+    // Reopening the same persistent ID must succeed (no permanent tombstone).
+    f.send([],{activeCollaborations:[row],trackingAvailable:true})
+    f.expect(1)
+  }
+})
+
+test('aging thresholds trigger at 15m (waiting), 30m (needs_you), and stale at 24h',()=>{
   const f=fixture()
-  f.send([start('a')])
-  f.advance(8000)
-  f.send([start('a'),start('b',8000),start('c',8000,{from:'b',to:'a'})])
+  const w = start('w',0,{state:'waiting',startedAt:0,updatedAt:0})
+  const n = start('n',0,{state:'needs_you',from:'c',to:'d',startedAt:0,updatedAt:0})
+  f.send([],{activeCollaborations:[w,n],trackingAvailable:true})
+  f.advance(899999)
+  assert.equal(f.current().get('["a","b"]').aged,false)
+  f.advance(900000)
+  assert.equal(f.current().get('["a","b"]').aged,true)
+  assert.equal(f.current().get('["c","d"]').aged,false)
+  f.advance(1800000)
+  assert.equal(f.current().get('["c","d"]').aged,true)
+  assert.equal(f.current().get('["a","b"]').stale,false)
+  f.advance(86400000)
+  assert.equal(f.current().get('["a","b"]').stale,true)
+  assert.equal(f.current().get('["c","d"]').stale,true)
+})
+
+test('event-anchored pulses anchor to resolvedAt (never startedAt), fade in final 1200ms, and tombstone replays',()=>{
+  for(const [state,dur] of [['replied',PULSE_MS.replied],['completed',PULSE_MS.completed],['unanswered',PULSE_MS.unanswered]]) {
+    const f=fixture()
+    f.advance(30*60*1000) // startedAt was 30m ago; resolvedAt is right now.
+    const row = start('p-'+state,0,{
+      state,direction:'return',from:'b',to:'a',startedAt:0,updatedAt:30*60*1000,resolvedAt:30*60*1000,
+      expiresAt:30*60*1000+dur
+    })
+    f.send([],{activeCollaborations:[row],trackingAvailable:true})
+    f.expect(1)
+    assert.equal(f.current().get('["b","a"]').exiting,false)
+    f.advance(30*60*1000+dur-EXIT_FADE_MS-1)
+    assert.equal(f.current().get('["b","a"]').exiting,false)
+    f.advance(30*60*1000+dur-EXIT_FADE_MS)
+    assert.equal(f.current().get('["b","a"]').exiting,true)
+    f.advance(30*60*1000+dur)
+    f.expect(0)
+    // Replay must remain suppressed.
+    f.send([],{activeCollaborations:[row],trackingAvailable:true})
+    f.expect(0)
+  }
+})
+
+test('mid-flight replied coexists with persistent delegated edge and late reply supersedes unanswered',()=>{
+  const f=fixture()
+  const live = start('h1',0,{state:'delegated',kind:'handoff',from:'owner',to:'b',workerCount:1,startedAt:0,updatedAt:5000,lastRepliedAt:5000})
+  const pulse = start('h1:reply:5000',0,{requestId:'h1',state:'replied',direction:'return',kind:'handoff',from:'b',to:'owner',startedAt:0,updatedAt:5000,resolvedAt:5000,expiresAt:15000})
+  f.advance(5000)
+  f.send([],{activeCollaborations:[live,pulse],trackingAvailable:true})
   f.expect(2)
+  assert.equal(f.current().get('["owner","b"]').state,'delegated')
+  assert.equal(f.current().get('["owner","b"]').lastRepliedAt,5000)
+  assert.equal(f.current().get('["b","owner"]').state,'replied')
   f.advance(15000)
-  f.expect(2)
-  f.advance(22999)
-  f.expect(2)
-  f.advance(23000)
-  f.expect(0)
+  f.expect(1)
+  assert.equal(f.current().get('["owner","b"]').state,'delegated')
+
+  // Unanswered pulse superseded by late replied pulse with same requestId.
+  const g=fixture()
+  const u = start('q1:unanswered:0',0,{requestId:'q1',state:'unanswered',direction:'return',from:'b',to:'a',resolvedAt:0,expiresAt:15000})
+  g.send([],{activeCollaborations:[u],trackingAvailable:true})
+  assert.equal(g.current().get('["b","a"]').state,'unanswered')
+  g.advance(2000)
+  const r = start('q1:replied:2000',0,{requestId:'q1',state:'replied',direction:'return',from:'b',to:'a',resolvedAt:2000,expiresAt:12000})
+  g.send([],{activeCollaborations:[u,r],trackingAvailable:true})
+  assert.equal(g.current().get('["b","a"]').edges.length,1)
+  assert.equal(g.current().get('["b","a"]').state,'replied')
+})
+
+test('multi-edge aggregation follows deterministic precedence, tie-breakers, extraCount, and suppresses self-loops',()=>{
+  const f=fixture()
+  f.send([],{activeCollaborations:[
+    start('self',0,{state:'active',from:'a',to:'a'}),
+    start('q-wait',0,{state:'waiting',kind:'question',updatedAt:100}),
+    start('h-del',0,{state:'delegated',kind:'handoff',workerCount:2,updatedAt:200}),
+    start('q-act-old',0,{state:'active',kind:'question',updatedAt:10}),
+    start('h-act-new',0,{state:'active',kind:'handoff',updatedAt:300}),
+    start('h-act-a',0,{state:'active',kind:'handoff',updatedAt:300})
+  ],trackingAvailable:true})
+  f.expect(1)
+  const pair = f.current().get('["a","b"]')
+  assert.equal(pair.id,'h-act-a')
+  assert.equal(pair.extraCount,4)
+  assert.equal(pair.totalWorkerCount,2)
+  assert.deepEqual(pair.edges.map(e=>e.id),['h-act-a','h-act-new','q-act-old','h-del','q-wait'])
 })
 
 test('correlated terminal phases close only their generation and tombstone late starts',()=>{
@@ -103,8 +196,6 @@ test('authoritative reconciliation alone closes tracked work, partial updates re
   f.expect(1)
   f.send([],{activeCollaborations:[]})
   f.expect(0)
-  f.send([],{activeCollaborations})
-  f.expect(0)
 
   const g=fixture()
   const untimed=[start('u1'),start('u2')]
@@ -114,50 +205,20 @@ test('authoritative reconciliation alone closes tracked work, partial updates re
   g.expect(1)
   g.send([],{activeCollaborations:[]})
   g.expect(0)
-  g.send([],{activeCollaborations:untimed})
-  g.expect(0)
 })
 
-test('tracked collaborations without endAt obey the 15s fallback and stale Song-JP rows never stick',()=>{
+test('loss of tracking retains live items for 15s from loss time without tombstoning',()=>{
   const f=fixture()
-  f.send([],{activeCollaborations:[start('q-open',0)],trackingAvailable:true})
-  f.advance(14999)
+  const row = start('a',0,{state:'delegated',startedAt:0})
+  f.advance(60000)
+  f.send([],{activeCollaborations:[row],trackingAvailable:true})
   f.expect(1)
-  f.advance(15000)
-  f.expect(0)
-  for (const t of [16800,24000,90000]) {
-    f.advance(t)
-    f.send([start('q-open',0,{phase:'start'})],{activeCollaborations:[start('q-open',0)],trackingAvailable:true})
-    f.expect(0)
-  }
-
-  const g=fixture()
-  const stale=[
-    start('q-11m',-660000),
-    start('h-8d',-8*86400000,{from:'c',to:'d'}),
-    start('h-16d',-16*86400000,{from:'e',to:'f'})
-  ]
-  g.send([],{activeCollaborations:stale,trackingAvailable:true})
-  g.expect(0)
-  g.advance(1800)
-  g.send([],{activeCollaborations:stale,trackingAvailable:true})
-  g.expect(0)
-  g.advance(12000)
-  g.send([],{activeCollaborations:stale,trackingAvailable:true})
-  g.expect(0)
-})
-
-test('loss of tracking falls back to the original start and cannot restart after reconnect',()=>{
-  const f=fixture()
-  const activeCollaborations=[start('a')]
-  f.send([],{activeCollaborations})
-  f.advance(10000)
   f.send([],{error:'offline'})
-  f.advance(14999)
+  f.advance(74999)
   f.expect(1)
-  f.advance(15000,false)
-  f.send([],{activeCollaborations})
-  f.expect(0)
+  f.advance(75000,false)
+  f.send([],{activeCollaborations:[row],trackingAvailable:true})
+  f.expect(1)
 })
 
 test('cold history, undated receipt, resume without timer delivery, and teardown',()=>{

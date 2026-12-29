@@ -12,7 +12,27 @@
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
   const keyOf = value => String(value ?? '')
   const colors = Array.from({length:6},(_,i)=>`var(--team-${i+1})`)
-  const eventColors = {dispatch:'var(--dispatch)',collaboration:'var(--collaboration)',message:'var(--message)'}
+  const eventColors = {dispatch:'var(--dispatch)',collaboration:'var(--collaboration)',message:'var(--message)',escalation:'var(--escalation)'}
+  const collabStateColors = {
+    queued:'var(--collab-queued)',active:'var(--collab-active)',delegated:'var(--collab-delegated)',
+    waiting:'var(--collab-waiting)',needs_you:'var(--collab-needs-you)',
+    replied:'var(--collab-replied)',completed:'var(--collab-completed)',unanswered:'var(--collab-unanswered)'
+  }
+  const collabStateKeys = {
+    queued:'flowStateQueued',active:'flowStateActive',delegated:'flowStateDelegated',
+    waiting:'flowStateWaiting',needs_you:'flowStateNeedsYou',
+    replied:'flowStateReplied',completed:'flowStateCompleted',unanswered:'flowStateUnanswered'
+  }
+  const recordMeta = {
+    handoff:['flowKindHandoff','var(--collab-delegated)'],
+    question:['flowKindQuestion','var(--collab-active)'],
+    reply:['flowTypeReply','var(--collab-replied)'],
+    unanswered:['flowStateUnanswered','var(--collab-unanswered)'],
+    escalation:['flowTypeEscalation','var(--collab-needs-you)'],
+    message:['legendMessage','var(--message)'],
+    dispatch:['flowKindHandoff','var(--collab-delegated)'],
+    collaboration:['flowKindQuestion','var(--collab-active)']
+  }
   const activeStates = ['working','blocked','waiting']
   const knownStates = [...activeStates,'done','closed','idle','paused']
   const isComplete = task => task.state === 'done' || task.state === 'closed'
@@ -391,6 +411,7 @@
   }
 
   const orgOwnerName = () => orgPrefs.ownerName || t('owner')
+  const flowPartyName = id => id==='owner' ? orgOwnerName() : id==='subtask' ? t('flowSubtaskSender') : (bots.get(keyOf(id))?.name || id)
   const org = {
     owner:null,bridge:0,
     mode:pulse?.isBoard ? 'full' : 'auto'
@@ -405,25 +426,68 @@
     if (selected) revealNode(selected)
   })
 
-  function routeBetween(from,to,offset = 0) {
+  function longestInteriorPoint(points, ratio = 0.5) {
+    let best = null, bestLen = -1
+    const interior = points.length >= 4 ? [1, points.length - 2] : [0, points.length - 1]
+    for (let i = interior[0]; i < interior[1]; i++) {
+      const a = points[i], b = points[i+1]
+      const len = Math.hypot(b[0]-a[0], b[1]-a[1])
+      if (len > bestLen) { bestLen = len; best = [a, b] }
+    }
+    if (!best) {
+      const a = points[0], b = points.at(-1)
+      best = [a, b]
+    }
+    return {
+      x: +(best[0][0] + (best[1][0]-best[0][0])*ratio).toFixed(2),
+      y: +(best[0][1] + (best[1][1]-best[0][1])*ratio).toFixed(2)
+    }
+  }
+
+  function routeBetween(from,to,offset = 0,bridgeOffset = offset) {
+    if (!from || !to || from === to) return null
     const a = graph.positions.get(from), b = graph.positions.get(to)
-    if (!a || !b) return null
-    const port = p => [p.x,p.y+p.h/2+offset]
-    const [sx,sy] = port(a), [tx,ty] = port(b)
+    if (!a || !b || a === b) return null
+    const port = p => [p.x,clamp(p.y+p.h/2+offset,p.y+10,p.y+p.h-10)]
     const lane = p => p.lane+offset
     let points
-    if (a === b || (sx === tx && sy === ty)) {
-      points = [[sx,sy-9],[lane(a),sy-9],[lane(a),sy+9],[sx,sy+9]]
-    } else if (a.col === b.col) {
-      const x = lane(a)
-      points = [[sx,sy],[x,sy],[x,ty],[tx,ty]]
+    if (a.isOwner || b.isOwner) {
+      const owner = a.isOwner ? a : b
+      const bot = a.isOwner ? b : a
+      const botLane = lane(bot)
+      const [botX,botY] = port(bot)
+      const ownerY = clamp(owner.y+owner.h/2+bridgeOffset,owner.y+10,owner.y+owner.h-10)
+      const leftSide = botLane < owner.x + owner.w/2
+      const ownerX = leftSide ? owner.x : owner.x+owner.w
+      const clearsHoriz = botLane <= owner.x-10 || botLane >= owner.x+owner.w+10
+      const uBox = graph.unassignedBox
+      const hitsUnassigned = uBox && ownerY >= uBox.y-4 && ownerY <= uBox.y+uBox.h+4 &&
+        Math.min(ownerX,botLane) <= uBox.x+uBox.w+4 && Math.max(ownerX,botLane) >= uBox.x-4
+      if (clearsHoriz && !hitsUnassigned) {
+        points = [[ownerX,ownerY],[botLane,ownerY],[botLane,botY],[botX,botY]]
+      } else {
+        const y = org.bridge+bridgeOffset
+        const cornerX = leftSide ? Math.max(4,owner.x-14+offset) : owner.x+owner.w+14+offset
+        points = [[ownerX,ownerY],[cornerX,ownerY],[cornerX,y],[botLane,y],[botLane,botY],[botX,botY]]
+      }
+      if (b.isOwner) points.reverse()
     } else {
-      const y = org.bridge+offset
-      points = [[sx,sy],[lane(a),sy],[lane(a),y],
-        [lane(b),y],[lane(b),ty],[tx,ty]]
+      const [sx,sy] = port(a), [tx,ty] = port(b)
+      if (a.col === b.col) {
+        const x = lane(a)
+        points = [[sx,sy],[x,sy],[x,ty],[tx,ty]]
+      } else {
+        const y = org.bridge+bridgeOffset
+        points = [[sx,sy],[lane(a),sy],[lane(a),y],
+          [lane(b),y],[lane(b),ty],[tx,ty]]
+      }
     }
-    const end = points.at(-1)
-    return {d:roundedPath(points),source:a,sx:points[0][0],sy:points[0][1],tx:end[0],ty:end[1],destination:b}
+    const clean = points.filter((p,i) => !i || p[0] !== points[i-1][0] || p[1] !== points[i-1][1])
+    if (clean.length < 2) return null
+    const start = clean[0], nextPt = clean[1], prevPt = clean.at(-2), end = clean.at(-1)
+    const startDeg = +(Math.atan2(nextPt[1]-start[1],nextPt[0]-start[0])*180/Math.PI).toFixed(2)
+    const endDeg = +(Math.atan2(end[1]-prevPt[1],end[0]-prevPt[0])*180/Math.PI).toFixed(2)
+    return {d:roundedPath(clean),points:clean,source:a,sx:start[0],sy:start[1],tx:end[0],ty:end[1],startDeg,endDeg,destination:b}
   }
 
   function orgPlace(el,p) {
@@ -459,9 +523,13 @@
       g.rails.push({from,to,color,d:roundedPath(points)})
     const units = bots.size && data.organization?.units || []
     const tree = pulse.reportLayout(ids,reporting.parents,columns,units)
-    viewport.classList.toggle('grouped',!!units.length)
+    const gap = units.length ? 24 : 32
+    graph.grouped = !!units.length
+    graph.unassignedBox = tree.positions.get(undefined) || null
+    viewport.classList.toggle('grouped',graph.grouped)
     const owner = tree.positions.get(null)
-    org.bridge = owner.y+owner.h+16
+    org.bridge = owner.y+owner.h+gap*0.75
+    if (bots.size) g.positions.set('owner',{...owner,isOwner:true})
 
     if (!org.owner) {
       org.owner = document.createElement('button')
@@ -627,48 +695,780 @@
   }
 
   const eventRoute = event => routeBetween(event.from,event.to,
-    {dispatch:-4,collaboration:0,message:4}[event.type])
+    {dispatch:-4,collaboration:0,message:4,escalation:0}[event.type] ?? 0)
 
-  // Keep each directed pair mounted across polls, history expiry and unrelated changes.
+  // Multi-state collaboration rendering, #flowsToggle, #flowPopover & debounced #flowStatus.
   const flows = new Map()
+  let lastPairs = new Map()
   const collaborations = pulse.collaborationClock(drawCollaborations)
   const hasLifecycle = () => Array.isArray(data.activeCollaborations)
   const arrow = 'M-9-6 6 0-9 6-5 0Z'
-  function drawCollaborations(pairs = collaborations.refresh()) {
-    const labels = []
-    for (const [key,{from,to}] of pairs) {
-      const twoWay = pairs.has(JSON.stringify([to,from]))
-      const route = bots.has(from) && bots.has(to) && routeBetween(from,to,twoWay ? (from < to ? -3.5 : 3.5) : 0)
-      if (!route) {
-        pairs.delete(key)
+  const fineHover = matchMedia('(hover: hover) and (pointer: fine)')
+  const flowPopover = $('flowPopover')
+  const flowToggle = $('flowsToggle')
+  const flowState = {
+    open:false,pinned:false,mode:'all',pairKey:'',opener:null,
+    hoverTimer:0,leaveTimer:0,legendUserToggled:false,legendOpen:false,
+    statusTimer:0,statusSig:'',hadFlows:false
+  }
+
+  function compactAge(ms) {
+    const m = Math.max(0,Math.floor(ms/60000))
+    if (m < 1) return '<1m'
+    if (m < 60) return m+'m'
+    const h = Math.floor(m/60)
+    if (h < 24) return h+'h'
+    return Math.floor(h/24)+'d'
+  }
+  function formatAge(ms) {
+    const m = Math.max(0,Math.floor(ms/60000))
+    if (m < 1) return t('flowAgeNow')
+    if (m < 60) return t('flowAgeMinutes',{n:m})
+    const h = Math.floor(m/60)
+    if (h < 24) return t('flowAgeHours',{n:h})
+    return t('flowAgeDays',{n:Math.floor(h/24)})
+  }
+  const collabStatePriority = {needs_you:1,active:2,delegated:3,waiting:4,queued:5,replied:6,completed:7,unanswered:8}
+  const persistentCollabStates = new Set(['needs_you','active','delegated','waiting','queued'])
+  const pulseCollabStates = new Set(['replied','completed','unanswered'])
+  function compareCollabOrder(a, b) {
+    const pa = collabStatePriority[a.state] ?? 99
+    const pb = collabStatePriority[b.state] ?? 99
+    if (pa !== pb) return pa - pb
+    const ka = a.kind === 'handoff' ? 0 : 1
+    const kb = b.kind === 'handoff' ? 0 : 1
+    if (ka !== kb) return ka - kb
+    const ua = Number(a.updatedAt) || Number(a.startedAt) || 0
+    const ub = Number(b.updatedAt) || Number(b.startedAt) || 0
+    if (ub !== ua) return ub - ua
+    return String(a.id).localeCompare(String(b.id),'en')
+  }
+  function livePersistentRequestIds(pairs) {
+    const ids = new Set()
+    for (const pair of pairs.values()) {
+      for (const edge of pair.edges) {
+        if (persistentCollabStates.has(edge.state)) {
+          ids.add(String(edge.requestId || edge.id))
+        }
+      }
+    }
+    return ids
+  }
+  function isCompanionReplyPulse(edge, liveIds) {
+    if (edge.state !== 'replied' || edge.direction !== 'return') return false
+    const reqId = String(edge.requestId || (String(edge.id).includes(':reply') ? String(edge.id).split(':reply')[0] : ''))
+    return !!(reqId && liveIds.has(reqId) && (edge.source === 'reply_pulse' || edge.requestId === reqId))
+  }
+  function flowDisplayEndpoints(item) {
+    if (item.state === 'unanswered' && item.direction === 'return') {
+      return {from:item.to,to:item.from}
+    }
+    return {from:item.from,to:item.to}
+  }
+
+  function agingHint(edge, wall) {
+    if (pulseCollabStates.has(edge.state)) {
+      const ref = edge.resolvedAt || edge.updatedAt || edge.startedAt || wall
+      return formatAge(Math.max(0, wall - ref))
+    }
+    const ageMs = Math.max(0, wall - (edge.startedAt || edge.updatedAt || wall))
+    const idleMs = Math.max(0, wall - (edge.updatedAt || edge.startedAt || wall))
+    const age = formatAge(ageMs)
+    if (ageMs < 3600000) return age
+    if (edge.state==='waiting') return t(ageMs>=86400000 ? 'flowAgingExtendedWait' : 'flowAgingWaiting',{age})
+    if (edge.state==='needs_you') return t('flowAgingNeedsYou',{age})
+    if (['active','delegated','queued'].includes(edge.state) && idleMs>=86400000) return t('flowAgingQuiet',{age})
+    if (edge.state==='active' || edge.state==='delegated') return t('flowAgingRunning',{age})
+    return age
+  }
+
+  function canRenderEndpoint(id) {
+    return id==='owner' ? bots.size>0 : bots.has(id)
+  }
+
+  function flowBadgeText(pair, wall) {
+    const ageMs = Math.max(0, wall - (pair.updatedAt || pair.startedAt || wall))
+    const extra = pair.extraCount > 0 ? t('flowExtraCount',{count:pair.extraCount}) : ''
+    if (pair.state==='delegated' && pair.totalWorkerCount > 0) {
+      return `W${pair.totalWorkerCount}${extra ? ' '+extra : ''}`
+    }
+    if (pair.state==='needs_you') {
+      const base = pair.aged ? `! ${compactAge(ageMs)}` : '!'
+      return `${base}${extra ? ' '+extra : ''}`
+    }
+    if (pair.state==='waiting' && pair.aged) {
+      return `|| ${compactAge(ageMs)}${extra ? ' '+extra : ''}`
+    }
+    return extra
+  }
+
+  function flowStartPort(kind, x, y, deg) {
+    const tr = `translate(${x} ${y}) rotate(${deg})`
+    if (kind==='handoff') {
+      return `<g class="flowPort flowStart" transform="${tr}"><path d="M-4.5-5V5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path data-fill="solid" d="M-1.5 0 2.7-4.2 6.9 0 2.7 4.2Z"/></g>`
+    }
+    return `<circle class="flowPort flowStart" data-fill="hollow" r="4" transform="${tr}"/>`
+  }
+
+  function flowEndPort(state, kind, x, y, deg, startPt, startDeg) {
+    const tr = `translate(${x} ${y}) rotate(${deg})`
+    if (state==='queued') {
+      const dock = kind==='handoff' ? '<path d="M5.5-4.8V4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' : ''
+      return `<g class="flowPort flowEnd" transform="${tr}"><circle data-fill="hollow" r="3.8"/>${dock}</g>`
+    }
+    if (state==='unanswered') {
+      return `<g class="flowPort flowEnd flowGlyph" transform="translate(${startPt[0]} ${startPt[1]}) rotate(${startDeg})"><circle r="5.5" fill="var(--card,#151e2b)" stroke="currentColor" stroke-width="1.6"/><path d="M-2.8 2.8 2.8-2.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></g>`
+    }
+    if (state==='replied') {
+      return `<path class="flowPort flowEnd flowGlyph" transform="${tr}" d="M-8.5-4.8 3.5 0-8.5 4.8M-14-4.8-2 0-14 4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`
+    }
+    const gate = state==='waiting' ? '<path class="flowGlyph" d="M-11-4.5V4.5M-7.5-4.5V4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' : ''
+    const head = kind==='handoff'
+      ? '<path data-fill="solid" d="M-9-5.6 4.5 0-9 5.6-3.4 0Z"/>'
+      : '<path data-fill="core" d="M-8.5-5.2 4 0-8.5 5.2-5 0Z"/>'
+    return `<g class="flowPort flowEnd" transform="${tr}">${gate}${head}</g>`
+  }
+
+  function buildLegendMarkup() {
+    const mini = (stroke, dash, start, end, extra='') =>
+      `<svg viewBox="0 0 32 14" aria-hidden="true">${extra}<line x1="5" y1="7" x2="26" y2="7" stroke="${stroke}" stroke-width="2.2" stroke-linecap="round"${dash?` stroke-dasharray="${dash}"`:''}/>${start}${end}</svg>`
+    const qStart = '<circle cx="5" cy="7" r="2.8" fill="var(--card,#151e2b)" stroke="currentColor" stroke-width="1.6"/>'
+    const qEnd = '<path d="M21 3.5 28 7 21 10.5 23.2 7Z" fill="var(--beam-core,#fff)" stroke="currentColor" stroke-width="1.3"/>'
+    const hStart = '<path d="M3 3.5v7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M5 7 8 4l3 3-3 3Z" fill="currentColor"/>'
+    const hEnd = '<path d="M20.5 3.5 28 7 20.5 10.5 23.5 7Z" fill="currentColor"/>'
+    const kinds = [
+      `<span class="flowLegendItem" style="color:var(--collab-delegated)">${mini('currentColor','',hStart,hEnd)}<span>${esc(t('flowKindHandoff'))}</span></span>`,
+      `<span class="flowLegendItem" style="color:var(--collab-active)">${mini('currentColor','',qStart,qEnd)}<span>${esc(t('flowKindQuestion'))}</span></span>`
+    ]
+    const states = [
+      ['queued','2 4',qStart,'<circle cx="26" cy="7" r="2.8" fill="var(--card,#151e2b)" stroke="currentColor" stroke-width="1.5"/>'],
+      ['active','',qStart,qEnd],
+      ['delegated','7 3 2 3',hStart,hEnd],
+      ['waiting','5 4',qStart,'<path d="M20 4v6M23 4v6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'],
+      ['needs_you','',hStart,'<circle cx="16" cy="7" r="4.8" fill="var(--card,#151e2b)" stroke="currentColor" stroke-width="1.4"/><text x="16" y="7.5" font-size="7.5" font-weight="700" fill="currentColor" text-anchor="middle" dominant-baseline="central">!</text>'],
+      ['replied','6 3','<path d="M9 3.5 3 7l6 3.5M14 3.5 8 7l6 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',''],
+      ['completed','','<path d="M9 3.5 3 7l6 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>','<circle cx="17" cy="7" r="4.5" fill="var(--card,#151e2b)" stroke="currentColor" stroke-width="1.4"/><path d="M15 7.2 16.5 8.8 19.2 5.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'],
+      ['unanswered','3 5','<circle cx="25" cy="7" r="4" fill="var(--card,#151e2b)" stroke="currentColor" stroke-width="1.4"/><path d="M23 9 27 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>','']
+    ].map(([s,dash,st,en]) =>
+      `<span class="flowLegendItem" style="color:${collabStateColors[s]}">${mini('currentColor',dash,st,en)}<span>${esc(t(collabStateKeys[s]))}</span></span>`)
+    return `<div class="flowLegendGrid"><span class="flowLegendSub">${esc(t('flowLegendKinds'))}</span>${kinds.join('')}<span class="flowLegendSub">${esc(t('flowLegendStates'))}</span>${states.join('')}</div>`
+  }
+
+  function renderFlowPopover() {
+    if (!flowState.open) return
+    const wall = Date.now()
+    const allPairs = [...lastPairs.values()]
+    const chartW = $('chart').clientWidth || innerWidth
+    const liveIds = livePersistentRequestIds(lastPairs)
+    const allVisibleEdges = allPairs.flatMap(p => p.edges)
+      .filter(e => !isCompanionReplyPulse(e,liveIds))
+      .sort(compareCollabOrder)
+    const totalEdges = allVisibleEdges.length
+    const activePair = flowState.mode==='pair' ? lastPairs.get(flowState.pairKey) : null
+    const showAll = flowState.mode==='all' || !activePair
+    const edges = showAll
+      ? allVisibleEdges
+      : activePair.edges
+    const pairDisplay = activePair ? flowDisplayEndpoints(activePair) : null
+    const title = showAll
+      ? t('flowPopoverTitle',{count:totalEdges})
+      : t('flowPairTitle',{from:flowPartyName(pairDisplay.from),to:flowPartyName(pairDisplay.to)})
+    if (!flowState.legendUserToggled) {
+      flowState.legendOpen = totalEdges===0 || chartW<=639
+    }
+    const rowsHtml = edges.map(edge => {
+      const k = collabStateColors[edge.state] || 'var(--collab-active)'
+      const kindLabel = t(edge.kind==='handoff' ? 'flowKindHandoff' : 'flowKindQuestion')
+      const stateLabel = t(collabStateKeys[edge.state] || 'flowStateActive')
+      const midReply = edge.lastRepliedAt && ['needs_you','active','delegated','waiting','queued'].includes(edge.state)
+        ? `<span class="flowChip" style="color:var(--collab-replied)">${esc(t('flowMidFlightReply',{age:formatAge(Math.max(0,wall-edge.lastRepliedAt))}))}</span>` : ''
+      const timeText = agingHint(edge,wall)
+      const chips = []
+      if (edge.itemNumber!=null) chips.push(`<span class="flowChip mono">${esc(t('flowItemBadge',{number:edge.itemNumber}))}</span>`)
+      if (edge.workerCount>0) chips.push(`<span class="flowChip">${esc(edge.workerCount===1 ? t('flowWorkerOne') : t('flowWorkerMany',{count:edge.workerCount}))}</span>`)
+      if (edge.confidence==='chat_inferred') chips.push(`<span class="flowChip quiet" title="${esc(t('flowInferredHint'))}">${esc(t('flowInferred'))}</span>`)
+      if (edge.hasSubtaskEscalation) chips.push(`<span class="flowChip warn">${esc(t('flowEscalationNote'))}</span>`)
+      const targetBot = edge.direction==='return' ? (edge.fromKind==='bot' ? edge.from : '') : (edge.toKind==='bot' ? edge.to : '')
+      if (targetBot && bots.has(targetBot)) {
+        chips.push(`<button type="button" class="link" data-key="flow-chat-${esc(edge.id)}" data-chat="${esc(targetBot)}" data-session="${esc(edge.chatSessionId||'')}">${esc(t('chat'))}</button>`)
+      }
+      const routeDisplay = flowDisplayEndpoints(edge)
+      return `<div class="flowEdgeRow" data-edge="${esc(edge.id)}">
+        <div class="flowEdgeMeta">
+          <span class="flowKindPill">${esc(kindLabel)}</span>
+          <span class="flowStatePill" style="--k:${k}">${esc(stateLabel)}</span>
+          ${midReply}
+          <time class="mono">${esc(timeText)}</time>
+        </div>
+        ${showAll ? `<div class="flowRouteLine"><bdi>${esc(flowPartyName(routeDisplay.from))}</bdi> → <bdi>${esc(flowPartyName(routeDisplay.to))}</bdi></div>` : ''}
+        <p class="flowSubject">${esc(edge.subject || t('noSubject'))}</p>
+        ${chips.length ? `<div class="flowChipRow">${chips.join('')}</div>` : ''}
+      </div>`
+    }).join('')
+    const viewAllBtn = !showAll && (allPairs.length>1 || totalEdges>edges.length)
+      ? `<button type="button" class="link" id="flowViewAll" data-key="flow-all">${esc(t('flowViewAll',{count:totalEdges}))}</button>` : ''
+    const endedNotice = flowState.mode==='pair' && !activePair
+      ? `<p class="flowPopEmpty">${esc(t('flowEnded'))}</p>` : ''
+    const html = `<div class="flowPopHead">
+        <h3 id="flowPopoverTitle">${esc(title)}</h3>
+        ${viewAllBtn}
+        <button type="button" id="flowClose" class="icon" data-key="flow-close" aria-label="${esc(t('flowClose'))}" title="${esc(t('flowClose'))}">×</button>
+      </div>
+      ${endedNotice}
+      ${rowsHtml ? `<div class="flowEdgeList">${rowsHtml}</div>` : (!endedNotice ? `<p class="flowPopEmpty">${esc(t('flowEmpty'))}</p>` : '')}
+      <details class="flowLegendDetails"${flowState.legendOpen ? ' open' : ''}>
+        <summary>${esc(t('flowLegend'))}</summary>
+        ${buildLegendMarkup()}
+      </details>`
+    renderInto('flowPopover',html)
+    positionFlowPopover()
+  }
+
+  function positionFlowPopover() {
+    if (!flowState.open || flowPopover.hidden) return
+    const chart = $('chart')
+    const cr = chart.getBoundingClientRect()
+    const barH = $('graphBar').getBoundingClientRect().height
+    const titleEl = chart.querySelector('.title')
+    const titleH = titleEl ? titleEl.getBoundingClientRect().height : 40
+    const chartW = cr.width, chartH = cr.height
+    const popW = flowPopover.offsetWidth || Math.min(360, chartW-16)
+    const popH = flowPopover.offsetHeight || 160
+    const minY = titleH + 8
+    const maxY = Math.max(minY, chartH - barH - popH - 8)
+    flowPopover.style.top = ''
+    flowPopover.style.bottom = ''
+    if (chartW <= 480 || flowState.mode==='all') {
+      const btn = flowToggle.getBoundingClientRect()
+      const left = clamp(btn.left - cr.left, 8, Math.max(8, chartW - popW - 8))
+      flowPopover.style.left = left+'px'
+      flowPopover.style.bottom = (barH + 6)+'px'
+      flowPopover.style.maxBlockSize = Math.max(120, Math.min(340, chartH - barH - titleH - 18))+'px'
+      return
+    }
+    const pair = lastPairs.get(flowState.pairKey)
+    const entry = flows.get(flowState.pairKey)
+    let ax = chartW/2, ay = titleH + (chartH-titleH-barH)/2
+    if (entry?.mid) {
+      const vr = viewport.getBoundingClientRect()
+      ax = (vr.left - cr.left) + graph.x + entry.mid.x * graph.scale
+      ay = (vr.top - cr.top) + graph.y + entry.mid.y * graph.scale
+    }
+    const avoid = []
+    if (pair) {
+      for (const id of [pair.from,pair.to]) {
+        const p = graph.positions.get(id)
+        if (!p) continue
+        const vr = viewport.getBoundingClientRect()
+        const x = (vr.left - cr.left) + graph.x + p.x*graph.scale
+        const y = (vr.top - cr.top) + graph.y + p.y*graph.scale
+        avoid.push({x,y,r:x+p.w*graph.scale,b:y+p.h*graph.scale})
+      }
+    }
+    const candidates = [
+      {x:ax - popW/2, y:ay + 14},
+      {x:ax - popW/2, y:ay - popH - 14},
+      {x:ax + 14, y:ay - popH/2},
+      {x:ax - popW - 14, y:ay - popH/2}
+    ].map(c => ({
+      x:clamp(c.x, 8, Math.max(8, chartW-popW-8)),
+      y:clamp(c.y, minY, maxY)
+    }))
+    const overlapArea = (c, box) => {
+      const ox = Math.max(0, Math.min(c.x+popW, box.r) - Math.max(c.x, box.x))
+      const oy = Math.max(0, Math.min(c.y+popH, box.b) - Math.max(c.y, box.y))
+      return ox*oy
+    }
+    let best = candidates[0], bestScore = Infinity
+    for (const c of candidates) {
+      const score = avoid.reduce((sum,box) => sum + overlapArea(c,box), 0)
+      if (score < bestScore) { bestScore = score; best = c }
+    }
+    flowPopover.style.left = best.x+'px'
+    flowPopover.style.top = best.y+'px'
+    flowPopover.style.maxBlockSize = Math.max(120, Math.min(340, chartH - barH - titleH - 18))+'px'
+  }
+
+  function syncFlowExpanded() {
+    flowToggle.setAttribute('aria-expanded',String(flowState.open && flowState.mode==='all'))
+    for (const [k,{group}] of flows) {
+      group.setAttribute('aria-expanded',String(flowState.open && flowState.mode==='pair' && flowState.pairKey===k))
+    }
+  }
+
+  function openFlowPopover({mode='all',pairKey='',pinned=true,opener=null,focus=false}) {
+    clearTimeout(flowState.hoverTimer)
+    clearTimeout(flowState.leaveTimer)
+    const changedTarget = flowState.mode!==mode || flowState.pairKey!==pairKey
+    if (changedTarget) flowState.legendUserToggled = false
+    flowState.open = true
+    flowState.pinned = pinned
+    flowState.mode = mode
+    flowState.pairKey = pairKey
+    if (opener) flowState.opener = opener
+    flowPopover.hidden = false
+    syncFlowExpanded()
+    renderFlowPopover()
+    if (focus) $('flowClose')?.focus({preventScroll:true})
+  }
+
+  function closeFlowPopover(restoreFocus = false) {
+    clearTimeout(flowState.hoverTimer)
+    clearTimeout(flowState.leaveTimer)
+    if (!flowState.open) return
+    flowState.open = false
+    flowState.pinned = false
+    flowState.legendUserToggled = false
+    flowPopover.hidden = true
+    syncFlowExpanded()
+    for (const {group,badge} of flows.values()) { group.classList.remove('is-hovered'); badge?.classList.remove('is-hovered') }
+    if (restoreFocus) {
+      const op = flowState.opener
+      if (op?.isConnected && op.getClientRects?.().length) op.focus({preventScroll:true})
+      else if (flowState.mode==='pair' && flows.has(flowState.pairKey)) flows.get(flowState.pairKey).group.focus({preventScroll:true})
+      else if (flowToggle.getClientRects().length) flowToggle.focus({preventScroll:true})
+      else viewport.focus({preventScroll:true})
+    }
+    flowState.opener = null
+  }
+
+  flowToggle.onclick = () => {
+    if (flowState.open && flowState.pinned && flowState.mode==='all') closeFlowPopover(false)
+    else openFlowPopover({mode:'all',pinned:true,opener:flowToggle,focus:true})
+  }
+  flowPopover.addEventListener('click',e => {
+    if (e.target.closest('#flowClose')) return closeFlowPopover(true)
+    if (e.target.closest('#flowViewAll')) {
+      flowState.mode = 'all'
+      flowState.pinned = true
+      flowState.legendUserToggled = false
+      syncFlowExpanded()
+      renderFlowPopover()
+      $('flowClose')?.focus({preventScroll:true})
+    }
+  })
+  flowPopover.addEventListener('toggle',e => {
+    if (e.target.matches('.flowLegendDetails')) {
+      flowState.legendUserToggled = true
+      flowState.legendOpen = e.target.open
+      positionFlowPopover()
+    }
+  },true)
+  flowPopover.addEventListener('pointerenter',() => {
+    if (!flowState.pinned) clearTimeout(flowState.leaveTimer)
+  })
+  flowPopover.addEventListener('pointerleave',() => {
+    if (flowState.open && !flowState.pinned) {
+      clearTimeout(flowState.leaveTimer)
+      flowState.leaveTimer = setTimeout(() => closeFlowPopover(false),180)
+    }
+  })
+  document.addEventListener('pointerdown',e => {
+    if (!flowState.open) return
+    if (flowPopover.contains(e.target) || flowToggle.contains(e.target) || e.target.closest?.('.collaborationFlow,.flowBadge')) return
+    closeFlowPopover(false)
+  },true)
+  document.addEventListener('focusin',e => {
+    if (!flowState.open) return
+    if (flowPopover.contains(e.target) || flowToggle.contains(e.target) || e.target.closest?.('.collaborationFlow,.flowBadge')) return
+    closeFlowPopover(false)
+  })
+  new ResizeObserver(() => {
+    if (flowState.open) {
+      if (!flowState.legendUserToggled) renderFlowPopover()
+      else positionFlowPopover()
+    }
+  }).observe($('chart'))
+  new ResizeObserver(() => {
+    if (flowState.open) positionFlowPopover()
+  }).observe(flowPopover)
+
+  function scheduleFlowStatus(pairs) {
+    const items = [...pairs.values()].sort(compareCollabOrder)
+    const sig = items.map(p => [p.from,p.to,p.kind,p.state,p.edges.length].join(':')).sort().join('|')
+    if (sig === flowState.statusSig) return
+    flowState.statusSig = sig
+    clearTimeout(flowState.statusTimer)
+    flowState.statusTimer = setTimeout(() => {
+      let text = ''
+      if (items.length) {
+        flowState.hadFlows = true
+        const shown = items.slice(0,4).map(p => {
+          const display = flowDisplayEndpoints(p)
+          const params = {
+            from:flowPartyName(display.from),to:flowPartyName(display.to),
+            kind:t(p.kind==='handoff' ? 'flowKindHandoff' : 'flowKindQuestion'),
+            state:t(collabStateKeys[p.state] || 'flowStateActive'),
+            extra:p.extraCount
+          }
+          return t(p.extraCount>0 ? 'flowStatusItemMulti' : 'flowStatusItem',params)
+        })
+        if (items.length>4) shown.push(t('flowStatusMore',{count:items.length-4}))
+        text = t('flowStatusActive',{count:items.length,items:shown.join(', ')})
+      } else if (flowState.hadFlows) {
+        flowState.hadFlows = false
+        text = t('flowStatusCleared')
+      }
+      if ($('flowStatus').textContent !== text) $('flowStatus').textContent = text
+    },2500)
+  }
+
+  function updateFlowsToggle(pairs) {
+    const allPairs = [...pairs.values()]
+    const liveIds = livePersistentRequestIds(pairs)
+    const visibleEdges = allPairs.flatMap(p => p.edges)
+      .filter(e => !isCompanionReplyPulse(e,liveIds))
+      .sort(compareCollabOrder)
+    const totalEdges = visibleEdges.length
+    const countEl = flowToggle.querySelector('.flowsCount')
+    if (countEl) countEl.textContent = String(totalEdges)
+    const topState = visibleEdges[0]?.state || allPairs[0]?.state
+    const topColor = topState ? (collabStateColors[topState] || 'var(--collab-active)') : 'var(--idle)'
+    flowToggle.dataset.active = String(totalEdges>0)
+    flowToggle.style.setProperty('--flow-tone',topColor)
+    const label = t('flowSummaryTrigger',{count:totalEdges})
+    flowToggle.setAttribute('aria-label',label)
+    flowToggle.title = t('flowSummaryAria',{count:totalEdges})
+  }
+
+  function bindFlowGroup(el, key) {
+    const targets = () => {
+      const f = flows.get(key)
+      return f ? [f.group, f.badge].filter(Boolean) : [el]
+    }
+    const opener = () => flows.get(key)?.group || el
+    el.addEventListener('pointerenter',() => {
+      if (!fineHover.matches || viewport.classList.contains('dragging') || reporting.editing) return
+      if (flowState.open && flowState.pinned) return
+      clearTimeout(flowState.leaveTimer)
+      clearTimeout(flowState.hoverTimer)
+      if (flowState.open && !flowState.pinned && flowState.pairKey===key) {
+        for (const n of targets()) n.classList.add('is-hovered')
+        return
+      }
+      flowState.hoverTimer = setTimeout(() => {
+        if (viewport.classList.contains('dragging') || reporting.editing) return
+        for (const n of targets()) n.classList.add('is-hovered')
+        openFlowPopover({mode:'pair',pairKey:key,pinned:false,opener:opener(),focus:false})
+      },120)
+    })
+    el.addEventListener('pointerleave',() => {
+      clearTimeout(flowState.hoverTimer)
+      for (const n of targets()) n.classList.remove('is-hovered')
+      if (flowState.open && !flowState.pinned && flowState.pairKey===key) {
+        clearTimeout(flowState.leaveTimer)
+        flowState.leaveTimer = setTimeout(() => closeFlowPopover(false),180)
+      }
+    })
+    el.addEventListener('click',e => {
+      if (suppressClick) return
+      e.stopPropagation()
+      openFlowPopover({mode:'pair',pairKey:key,pinned:true,opener:opener(),focus:true})
+    })
+    el.addEventListener('keydown',e => {
+      if (e.key==='Enter') {
+        e.preventDefault()
+        openFlowPopover({mode:'pair',pairKey:key,pinned:true,opener:opener(),focus:true})
+      } else if (e.key===' ') {
+        e.preventDefault()
+      }
+    })
+    el.addEventListener('keyup',e => {
+      if (e.key===' ') {
+        e.preventDefault()
+        openFlowPopover({mode:'pair',pairKey:key,pinned:true,opener:opener(),focus:true})
+      }
+    })
+  }
+
+  function ensureFlowLayers() {
+    const svg = $('flows')
+    let linesLayer = svg.querySelector('.flowLinesLayer')
+    let badgesLayer = svg.querySelector('.flowBadgesLayer')
+    if (!linesLayer) {
+      linesLayer = document.createElementNS('http://www.w3.org/2000/svg','g')
+      linesLayer.setAttribute('class','flowLinesLayer')
+      svg.append(linesLayer)
+    }
+    if (!badgesLayer) {
+      badgesLayer = document.createElementNS('http://www.w3.org/2000/svg','g')
+      badgesLayer.setAttribute('class','flowBadgesLayer')
+      svg.append(badgesLayer)
+    }
+    return {linesLayer,badgesLayer}
+  }
+
+  function routeSegments(points) {
+    const segs = []
+    for (let i = 0; i < points.length - 1; i++) {
+      const [x1,y1] = points[i], [x2,y2] = points[i+1]
+      if (Math.abs(y1-y2) <= 0.5 && Math.abs(x1-x2) > 1) {
+        segs.push({axis:'h',coord:(y1+y2)/2,min:Math.min(x1,x2),max:Math.max(x1,x2)})
+      } else if (Math.abs(x1-x2) <= 0.5 && Math.abs(y1-y2) > 1) {
+        segs.push({axis:'v',coord:(x1+x2)/2,min:Math.min(y1,y2),max:Math.max(y1,y2)})
+      }
+    }
+    return segs
+  }
+
+  function segmentsOverlap(a, b) {
+    if (a.axis !== b.axis || Math.abs(a.coord - b.coord) > 1.5) return false
+    return Math.min(a.max,b.max) - Math.max(a.min,b.min) > 4
+  }
+
+  function computeFlowOffsets(priorityEntries) {
+    const n = priorityEntries.length
+    const twoWayOff = graph.grouped ? 4 : 5
+    const maxBridge = graph.grouped ? 4 : 5
+    const maxLane = graph.grouped ? 6 : 7
+    const palette = graph.grouped
+      ? [0,-3,3,-6,6,-1.5,1.5,-4.5,4.5]
+      : [0,-3.5,3.5,-7,7,-1.75,1.75,-5.25,5.25]
+    const segList = priorityEntries.map(e => {
+      const base = routeBetween(e.pair.from,e.pair.to,0,0)
+      return base ? routeSegments(base.points) : []
+    })
+    const adj = Array.from({length:n},() => new Set())
+    for (let i = 0; i < n; i++) {
+      const a = priorityEntries[i].pair
+      for (let j = i + 1; j < n; j++) {
+        const b = priorityEntries[j].pair
+        const reverse = a.from === b.to && a.to === b.from
+        const shared = !reverse && segList[i].some(sa => segList[j].some(sb => segmentsOverlap(sa,sb)))
+        if (reverse || shared) {
+          adj[i].add(j)
+          adj[j].add(i)
+        }
+      }
+    }
+    const offsets = new Map()
+    const seen = new Set()
+    for (let i = 0; i < n; i++) {
+      if (seen.has(i)) continue
+      const comp = []
+      const q = [i]
+      seen.add(i)
+      while (q.length) {
+        const cur = q.pop()
+        comp.push(cur)
+        for (const nb of adj[cur]) {
+          if (!seen.has(nb)) { seen.add(nb); q.push(nb) }
+        }
+      }
+      if (comp.length === 1) {
+        offsets.set(priorityEntries[comp[0]].key,{laneOff:0,bridgeOff:0})
         continue
       }
-      const {d,sx,sy,tx,ty} = route
-      labels.push(bots.get(from)?.name+' → '+bots.get(to)?.name)
+      if (comp.length === 2) {
+        const [ia,ib] = comp
+        const a = priorityEntries[ia], b = priorityEntries[ib]
+        const reverse = a.pair.from === b.pair.to && a.pair.to === b.pair.from
+        const aOff = reverse
+          ? (a.pair.from < a.pair.to ? -twoWayOff : twoWayOff)
+          : (a.key < b.key ? -twoWayOff : twoWayOff)
+        offsets.set(a.key,{laneOff:aOff,bridgeOff:aOff})
+        offsets.set(b.key,{laneOff:-aOff,bridgeOff:-aOff})
+        continue
+      }
+      comp.sort((a,b) => a - b)
+      const assigned = new Map()
+      for (const idx of comp) {
+        const used = [...adj[idx]].filter(nb => assigned.has(nb)).map(nb => assigned.get(nb))
+        let chosen = palette.find(slot => !used.includes(slot))
+        if (chosen === undefined) {
+          let bestDist = -1
+          chosen = 0
+          for (const slot of palette) {
+            const d = used.length ? Math.min(...used.map(u => Math.abs(slot-u))) : Infinity
+            if (d > bestDist) { bestDist = d; chosen = slot }
+          }
+        }
+        assigned.set(idx,chosen)
+        const bridgeOff = +(chosen * (maxBridge / maxLane)).toFixed(2)
+        offsets.set(priorityEntries[idx].key,{laneOff:chosen,bridgeOff})
+      }
+    }
+    return offsets
+  }
+
+  function pickMarkerPoint(points, placedMarkers, preferredRatio = 0.5) {
+    const startIdx = points.length >= 4 ? 1 : 0
+    const endIdx = points.length >= 4 ? points.length - 2 : points.length - 1
+    const segs = []
+    for (let i = startIdx; i < endIdx; i++) {
+      const a = points[i], b = points[i+1]
+      const len = Math.hypot(b[0]-a[0],b[1]-a[1])
+      if (len > 0) segs.push({a,b,len})
+    }
+    if (!segs.length) {
+      segs.push({a:points[0],b:points.at(-1),len:Math.hypot(points.at(-1)[0]-points[0][0],points.at(-1)[1]-points[0][1])})
+    }
+    segs.sort((x,y) => y.len - x.len)
+    const minDistance = pt => placedMarkers.length
+      ? Math.min(...placedMarkers.map(m => Math.hypot(pt.x-m.x,pt.y-m.y)))
+      : Infinity
+    const candidates = []
+    segs.forEach((seg, idx) => {
+      if (idx > 0 && seg.len < 48) return
+      const ratios = idx === 0 ? [preferredRatio,0.32,0.68,0.22,0.78] : [0.5,0.32,0.68]
+      for (const r of ratios) {
+        const pt = {
+          x:+(seg.a[0]+(seg.b[0]-seg.a[0])*r).toFixed(2),
+          y:+(seg.a[1]+(seg.b[1]-seg.a[1])*r).toFixed(2)
+        }
+        candidates.push({pt,dist:minDistance(pt)})
+      }
+    })
+    const clear = candidates.find(c => c.dist >= 26)
+    if (clear) return clear.pt
+    candidates.sort((x,y) => y.dist - x.dist)
+    return candidates[0].pt
+  }
+
+  function reconcileChildOrder(parent, orderedNodes) {
+    for (let i = 0; i < orderedNodes.length; i++) {
+      if (parent.children[i] !== orderedNodes[i]) {
+        parent.insertBefore(orderedNodes[i],parent.children[i] || null)
+      }
+    }
+  }
+
+  function drawCollaborations(pairs = collaborations.refresh()) {
+    lastPairs = pairs
+    const wall = Date.now()
+    const {linesLayer,badgesLayer} = ensureFlowLayers()
+    const priorityEntries = []
+    for (const [key,pair] of pairs) {
+      const {from,to} = pair
+      if (!from || !to || from===to) continue
+      if (!canRenderEndpoint(from) || !canRenderEndpoint(to)) continue
+      priorityEntries.push({key,pair})
+    }
+    priorityEntries.sort((a,b) => compareCollabOrder(a.pair,b.pair))
+
+    const offsets = computeFlowOffsets(priorityEntries)
+    const placedMarkers = []
+    const mounted = new Map()
+    const planned = []
+    for (const {key,pair} of priorityEntries) {
+      const {from,to} = pair
+      const twoWay = pairs.has(JSON.stringify([to,from]))
+      const off = offsets.get(key) || {laneOff:0,bridgeOff:0}
+      const route = routeBetween(from,to,off.laneOff,off.bridgeOff)
+      if (!route) continue
+      // P1-1: worker/local.mjs and fixtures already set (from,to) = (responder,requester) on return rows.
+      const activePts = route.points
+      const badgeLabel = flowBadgeText(pair, wall)
+      const needsMarker = !!(badgeLabel || pair.state==='completed')
+      const preferredRatio = twoWay ? (from < to ? 0.38 : 0.62) : 0.5
+      const mid = needsMarker
+        ? pickMarkerPoint(activePts,placedMarkers,preferredRatio)
+        : longestInteriorPoint(activePts,preferredRatio)
+      if (needsMarker) {
+        placedMarkers.push(mid)
+        if (badgeLabel && pair.state==='completed') placedMarkers.push({x:mid.x,y:mid.y-15})
+      }
+      planned.push({key,pair,activePts,badgeLabel,mid})
+      mounted.set(key,pair)
+    }
+
+    const orderedGroups = []
+    const orderedBadges = []
+    // Paint in reverse priority order: 8 unanswered (bottom) -> 1 needs_you (top).
+    for (let i = planned.length - 1; i >= 0; i--) {
+      const {key,pair,activePts,badgeLabel,mid} = planned[i]
+      const {from,to} = pair
+      const d = roundedPath(activePts)
+      const start = activePts[0], nextPt = activePts[1], prevPt = activePts.at(-2), end = activePts.at(-1)
+      const startDeg = +(Math.atan2(nextPt[1]-start[1],nextPt[0]-start[0])*180/Math.PI).toFixed(2)
+      const endDeg = +(Math.atan2(end[1]-prevPt[1],end[0]-prevPt[0])*180/Math.PI).toFixed(2)
+      const geomSig = [d,pair.kind,pair.state,pair.direction,badgeLabel,mid.x,mid.y,pair.aged,pair.stale,locale].join('|')
+      const kindLabel = t(pair.kind==='handoff' ? 'flowKindHandoff' : 'flowKindQuestion')
+      const stateLabel = t(collabStateKeys[pair.state] || 'flowStateActive')
+      const display = flowDisplayEndpoints(pair)
+      const ariaLabel = t(pair.extraCount>0 ? 'flowLineAriaMulti' : 'flowLineAria',{
+        from:flowPartyName(display.from),to:flowPartyName(display.to),kind:kindLabel,state:stateLabel,extra:pair.extraCount
+      })
       const previous = flows.get(key)
-      if (previous?.path === d) continue
+      if (previous?.geomSig === geomSig) {
+        previous.group.dataset.exiting = String(!!pair.exiting)
+        previous.group.dataset.aged = String(!!pair.aged)
+        previous.group.dataset.stale = String(!!pair.stale)
+        previous.group.setAttribute('aria-label',ariaLabel)
+        if (previous.badge) previous.badge.dataset.exiting = String(!!pair.exiting)
+        previous.mid = mid
+        orderedGroups.push(previous.group)
+        if (previous.badge) orderedBadges.push(previous.badge)
+        continue
+      }
       const group = document.createElementNS('http://www.w3.org/2000/svg','g')
       group.setAttribute('class','collaborationFlow')
+      group.setAttribute('tabindex','0')
+      group.setAttribute('role','button')
+      group.setAttribute('aria-controls','flowPopover')
+      group.setAttribute('aria-expanded',String(flowState.open && flowState.mode==='pair' && flowState.pairKey===key))
+      group.setAttribute('aria-label',ariaLabel)
       group.dataset.from = from
       group.dataset.to = to
+      group.dataset.kind = pair.kind
+      group.dataset.state = pair.state
+      group.dataset.pair = key
+      group.dataset.exiting = String(!!pair.exiting)
+      group.dataset.aged = String(!!pair.aged)
+      group.dataset.stale = String(!!pair.stale)
       group.style.setProperty('--flight',`path('${d}')`)
-      group.innerHTML = `<path class="route flowTrack" d="${d}"/>
+      const headShape = pair.kind==='handoff'
+        ? 'M-5.4 0 0-4.3 5.4 0 0 4.3Z'
+        : 'M-6.5-4.2 4.5 0-6.5 4.2-3.8 0Z'
+      const completedGlyph = pair.state==='completed'
+        ? `<g class="flowGlyph flowCompletedGlyph" data-from="${esc(from)}" data-to="${esc(to)}" transform="translate(${mid.x} ${mid.y})"><circle r="6.5" fill="var(--card,#151e2b)" stroke="currentColor" stroke-width="1.6"/><path d="M-2.8 .2-.8 2.3 3.1-2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>` : ''
+      group.innerHTML = `<path class="route flowCasing" d="${d}"/>
+        <path class="route flowTrack" d="${d}"/>
         <path class="route flowLine" d="${d}"/>
-        <circle class="flowPort" cx="${sx}" cy="${sy}" r="4"/>
-        <path class="flowPort" d="${arrow}" transform="translate(${tx-6} ${ty})"/>
-        <path class="flowHead" d="${arrow}"/>`
+        ${pair.state==='unanswered' ? '' : flowStartPort(pair.kind,start[0],start[1],startDeg)}
+        ${flowEndPort(pair.state,pair.kind,end[0],end[1],endDeg,start,startDeg)}
+        ${completedGlyph}
+        <path class="flowHead" data-kind="${pair.kind}" d="${headShape}"/>
+        <path class="route flowHit" d="${d}"/>`
+      bindFlowGroup(group,key)
       previous?.group.remove()
-      $('flows').append(group)
-      flows.set(key,{group,path:d})
+      previous?.badge?.remove()
+      linesLayer.append(group)
+      orderedGroups.push(group)
+      let badge = null
+      if (badgeLabel) {
+        const badgeOffsetY = pair.state==='completed' ? -15 : 0
+        const badgeWidth = Math.max(20,Math.ceil(badgeLabel.length*6+10))
+        badge = document.createElementNS('http://www.w3.org/2000/svg','g')
+        badge.setAttribute('class','flowBadge')
+        badge.setAttribute('aria-hidden','true')
+        badge.dataset.pair = key
+        badge.dataset.from = from
+        badge.dataset.to = to
+        badge.dataset.state = pair.state
+        badge.dataset.exiting = String(!!pair.exiting)
+        badge.style.color = collabStateColors[pair.state] || 'var(--collab-active)'
+        badge.setAttribute('transform',`translate(${mid.x} ${mid.y+badgeOffsetY})`)
+        badge.innerHTML = `<rect x="${-badgeWidth/2}" y="-8" width="${badgeWidth}" height="16" rx="8"/><text y="0.5">${esc(badgeLabel)}</text>`
+        bindFlowGroup(badge,key)
+        badgesLayer.append(badge)
+        orderedBadges.push(badge)
+      }
+      flows.set(key,{group,badge,path:d,geomSig,mid})
     }
-    for (const [key,{group}] of flows) {
-      if (!pairs.has(key)) {
+    for (const [key,{group,badge}] of flows) {
+      if (!mounted.has(key)) {
         group.remove()
+        badge?.remove()
         flows.delete(key)
       }
     }
-    const text = labels.length ? t('activeFlows')+' · '+labels.join(', ') : ''
-    if ($('flowStatus').textContent!==text) $('flowStatus').textContent = text
+    reconcileChildOrder(linesLayer,orderedGroups)
+    reconcileChildOrder(badgesLayer,orderedBadges)
+    $('flows').setAttribute('aria-hidden',String(mounted.size===0))
+    updateFlowsToggle(mounted)
+    scheduleFlowStatus(mounted)
+    if (flowState.open) renderFlowPopover()
   }
 
   function drawLines() {
@@ -676,9 +1476,11 @@
       `<marker id="arrow-${type}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
         <path d="M0 0L8 4L0 8L2 4Z" fill="${color}"/></marker>`).join('')
     const rails = graph.rails.map(r =>
-      `<path class="route" data-from="${esc(r.from)}" data-to="${esc(r.to)}" d="${r.d}" stroke="${r.color}" stroke-width="1.5" opacity=".42"/>`).join('')
+      `<path class="route" data-from="${esc(r.from)}" data-to="${esc(r.to)}" d="${r.d}" stroke="${r.color}"/>`).join('')
     const recent = new Map()
     for (const event of graph.events) {
+      if (event.from===event.to) continue
+      if (event.type==='message' && lastPairs.has(JSON.stringify([event.from,event.to]))) continue
       recent.set(JSON.stringify([event.from,event.to,event.type]),event)
     }
     let paths = ''
@@ -689,7 +1491,7 @@
         stroke="${eventColors[event.type]}" marker-end="url(#arrow-${event.type})"/>`
     }
     $('lines').classList.toggle('history',hasLifecycle())
-    renderInto('lines',`<defs>${markers}</defs><g>${rails}</g><g>${paths}</g>`)
+    renderInto('lines',`<defs>${markers}</defs><g class="rails">${rails}</g><g class="hints">${paths}</g>`)
     drawCollaborations()
   }
 
@@ -707,7 +1509,9 @@
       group.dataset.from = event.from
       group.dataset.to = event.to
     }
-    const travel = event ? {dispatch:2620,collaboration:2950,message:2230} : {dispatch:1050,collaboration:1350,message:870}
+    const travel = event
+      ? {dispatch:2620,collaboration:2950,message:2230,escalation:2400}
+      : {dispatch:1050,collaboration:1350,message:870,escalation:1100}
     group.style.setProperty('--beam',eventColors[type])
     group.style.setProperty('--travel',travel[type]+'ms')
     group.style.setProperty('--delay',`${delay}ms`)
@@ -764,7 +1568,7 @@
         const at = Number(raw.at)
         if (!Number.isFinite(at) || now-at > 60000 || at-now > 60000) continue
         const event = {id:keyOf(raw.id),from:keyOf(raw.from),to:keyOf(raw.to),at,type:raw.type}
-        if (event.id && bots.has(event.from) && bots.has(event.to)) unique.set(event.id,event)
+        if (event.id && event.from!==event.to && canRenderEndpoint(event.from) && canRenderEndpoint(event.to)) unique.set(event.id,event)
       }
     }
     graph.events = [...unique.values()].sort((a,b) => a.at-b.at)
@@ -813,7 +1617,7 @@
 
   function preview() {
     stopPreview()
-    const ids = [...graph.positions.keys()]
+    const ids = [...graph.positions.keys()].filter(id => id !== 'owner')
     if (!ids.length) return
     let delay = 0
     for (let i = 0; i < ids.length; i++) {
@@ -1646,7 +2450,7 @@
   function revealMatch() {
     if (folded()) return
     if (!team && !state && !q && !botFilter) return fit('auto')
-    const id = [...graph.positions.keys()].find(id => memberMatches(bots.get(id)))
+    const id = [...graph.positions.keys()].find(id => id !== 'owner' && memberMatches(bots.get(id)))
     if (id) revealNode(id)
   }
 
@@ -1703,6 +2507,11 @@
     if (e.defaultPrevented || e.key !== 'Escape') return
     if (e.isComposing) return
     if ($('draftDialog').open || detail.open) return
+    if (flowState.open) {
+      e.preventDefault()
+      closeFlowPopover(true)
+      return
+    }
     if (!$('commandCenter').hidden && $('commandCenter').contains(e.target)) {
       if (!$('ownerEditor').hidden) editOwner(false)
       else commands.show(false)
@@ -1966,14 +2775,24 @@
       year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',
       minute:'2-digit',second:'2-digit',hourCycle:'h23'
     })
-    const peer = id => esc(bots.get(keyOf(id))?.name || id)
-    renderInto('collabList',r.items.map(item => `
-      <div class="collabRow" data-record="${esc(item.id)}">
-        <div class="meta"><span class="key" style="--k:${eventColors[item.type]}">${t(item.type)}</span>
+    const peer = (id, remote=false) => {
+      const label = flowPartyName(id)
+      return esc(remote ? t('flowRemotePeer',{name:label}) : label)
+    }
+    renderInto('collabList',r.items.map(item => {
+      const [labelKey,color] = recordMeta[item.type] || ['legendMessage','var(--message)']
+      const statePill = item.state && collabStateKeys[item.state]
+        ? `<span class="flowStatePill" style="--k:${collabStateColors[item.state] || color}">${esc(t(collabStateKeys[item.state]))}${item.workerCount>0 ? ' · W'+esc(item.workerCount) : ''}</span>` : ''
+      const itemChip = item.itemNumber!=null
+        ? `<span class="flowChip mono">${esc(t('flowItemBadge',{number:item.itemNumber}))}</span>` : ''
+      const selfNote = item.selfSession ? ` <span class="collabSelf">· ${esc(t('flowSelfSession'))}</span>` : ''
+      return `<div class="collabRow" data-record="${esc(item.id)}">
+        <div class="meta"><span class="row"><span class="key" style="--k:${color}">${esc(t(labelKey))}</span>${statePill}${itemChip}</span>
           <time datetime="${new Date(item.at).toISOString()}">${esc(fmt.format(item.at))}</time></div>
-        <div><bdi>${peer(item.from)}</bdi> → <bdi>${peer(item.to)}</bdi></div>
+        <div><bdi>${peer(item.from,item.fromRemote)}</bdi> → <bdi>${peer(item.to,item.toRemote)}</bdi>${selfNote}</div>
         <p>${esc(item.subject || t('noSubject'))}</p>
-      </div>`).join(''))
+      </div>`
+    }).join(''))
   }
 
   async function loadRecords() {
@@ -1984,8 +2803,9 @@
     try {
       const items = await pulse.collaborations(id)
       if (!Array.isArray(items)) throw new Error()
-      r.items = items.filter(x => x && Object.hasOwn(eventColors,x.type) &&
-        keyOf(x.from) && keyOf(x.to) && keyOf(x.from) !== keyOf(x.to) &&
+      r.items = items.filter(x => x && Object.hasOwn(recordMeta,x.type) &&
+        keyOf(x.from) && keyOf(x.to) &&
+        (keyOf(x.from) !== keyOf(x.to) || x.selfSession===true) &&
         [keyOf(x.from),keyOf(x.to)].includes(id) &&
         Number.isFinite(x.at) && Number.isFinite(+new Date(x.at)))
         .sort((a,b) => b.at-a.at).slice(0,100)
@@ -2182,7 +3002,7 @@
   $('chartToggle').onclick = () => {
     if (preferences.has('chartCollapsed')) return
     const next = !folded()
-    if (next) $('ownerEditor').hidden = true
+    if (next) { $('ownerEditor').hidden = true; closeFlowPopover(false) }
     void saveOrg('chartCollapsed',next)
   }
   ownerInput.oninput = renderOrgControls

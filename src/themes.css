@@ -15,6 +15,9 @@
   --done:#355576;--idle:#5c5549;--paused:#675174;
   --team-1:#205541;--team-2:#294e76;--team-3:#644177;
   --team-4:#764011;--team-5:#883247;--team-6:#46561e;
+  --collab-queued:#43585e;--collab-active:#005e82;--collab-delegated:#006154;--collab-waiting:#6e5200;
+  --collab-needs-you:#a82414;--collab-replied:#005f6e;--collab-completed:#11612b;--collab-unanswered:#694e43;
+  --collab-track-opacity:.16;--rail-opacity:.74;
   --task-flash:#d3e1cf
 }
 :root[data-theme=sage]{
@@ -26,6 +29,9 @@
   --done:#304e7c;--idle:#405754;--paused:#594972;
   --team-1:#064f50;--team-2:#1c507b;--team-3:#553e73;
   --team-4:#6f4114;--team-5:#7b3049;--team-6:#39551d;
+  --collab-queued:#355052;--collab-active:#005973;--collab-delegated:#005c3e;--collab-waiting:#694e00;
+  --collab-needs-you:#a11f14;--collab-replied:#005963;--collab-completed:#165c24;--collab-unanswered:#61473d;
+  --collab-track-opacity:.16;--rail-opacity:.74;
   --task-flash:#bddbd4
 }
 :root[data-theme=dusk]{
@@ -36,6 +42,9 @@
   --done:#aec7ee;--idle:#bcbecf;--paused:#d9b9d1;
   --team-1:#94dfcc;--team-2:#a8caff;--team-3:#d4bdfa;
   --team-4:#f3c698;--team-5:#f4b7ca;--team-6:#c3dc9d;
+  --collab-queued:#a5cdd4;--collab-active:#57dcff;--collab-delegated:#5ce8c0;--collab-waiting:#ffde66;
+  --collab-needs-you:#ff9682;--collab-replied:#73ecf2;--collab-completed:#76eb9e;--collab-unanswered:#d6baa8;
+  --collab-track-opacity:.24;--rail-opacity:.68;
   --task-flash:#48435e
 }
 :root[data-theme=dark]{
@@ -46,6 +55,9 @@
   --done:#a7c7eb;--idle:#b0b8c0;--paused:#cfb7e9;
   --team-1:#86d5c8;--team-2:#a2c8f3;--team-3:#c5b1f6;
   --team-4:#efb581;--team-5:#f4adc4;--team-6:#b6d992;
+  --collab-queued:#a6c0c9;--collab-active:#4ad4fc;--collab-delegated:#4ee3b5;--collab-waiting:#f7d659;
+  --collab-needs-you:#ff8d78;--collab-replied:#66e5ed;--collab-completed:#66e392;--collab-unanswered:#ccb2a3;
+  --collab-track-opacity:.24;--rail-opacity:.68;
   --task-flash:#344a60
 }
 :root[data-theme=light]{
@@ -57,6 +69,9 @@
   --done:#34557d;--idle:#505b64;--paused:#6b4578;
   --team-1:#105951;--team-2:#214e82;--team-3:#5b4187;
   --team-4:#7e4418;--team-5:#89314d;--team-6:#3f591c;
+  --collab-queued:#3f555e;--collab-active:#005b7f;--collab-delegated:#006146;--collab-waiting:#6e5000;
+  --collab-needs-you:#a32014;--collab-replied:#005e6b;--collab-completed:#0e6128;--collab-unanswered:#664b40;
+  --collab-track-opacity:.16;--rail-opacity:.74;
   --task-flash:#cbdcee
 }
 :root[data-theme=dark-bright]{
@@ -67,6 +82,9 @@
   --done:#89baff;--idle:#b0bfde;--paused:#de9bff;
   --team-1:#45eed5;--team-2:#7eb7ff;--team-3:#cc9cff;
   --team-4:#ffad62;--team-5:#ff86be;--team-6:#b7f762;
+  --collab-queued:#a5c2db;--collab-active:#29dfff;--collab-delegated:#1cf5b6;--collab-waiting:#ffe338;
+  --collab-needs-you:#ff755e;--collab-replied:#4df5ff;--collab-completed:#44f588;--collab-unanswered:#cfafa3;
+  --collab-track-opacity:.24;--rail-opacity:.68;
   --task-flash:#134361
 }
 :root[data-theme=light-bright]{
@@ -78,6 +96,9 @@
   --done:#104cbc;--idle:#4d5b77;--paused:#8325ac;
   --team-1:#00615d;--team-2:#0045c3;--team-3:#6a19cf;
   --team-4:#963900;--team-5:#ad075d;--team-6:#376400;
+  --collab-queued:#3a5566;--collab-active:#005e87;--collab-delegated:#006642;--collab-waiting:#735300;
+  --collab-needs-you:#b8190d;--collab-replied:#006178;--collab-completed:#086924;--collab-unanswered:#6b4a3e;
+  --collab-track-opacity:.16;--rail-opacity:.74;
   --task-flash:#ccdeff
 }
 :root:is([data-theme=paper],[data-theme=sage],[data-theme=dusk],
@@ -92,7 +113,8 @@
   --caution-bg:color-mix(in srgb,var(--waiting) 7%,var(--tile));
   --caution-border:color-mix(in srgb,var(--waiting) 55%,var(--tile));
   --switch-track:var(--sub);--switch-thumb:var(--on-accent);--switch-on:var(--mint);
-  --dispatch:var(--working);--collaboration:var(--team-3);--message:var(--team-2);
+  --collaboration:var(--collab-active);--dispatch:var(--collab-delegated);
+  --message:var(--collab-replied);--escalation:var(--collab-needs-you);
   --report-rail:var(--mint);--unassigned-rail:var(--waiting);
   --canvas-glow:transparent;--grid-dot:color-mix(in srgb,var(--sub) 17%,transparent);
   --glow:color-mix(in srgb,var(--mint) 12%,transparent);

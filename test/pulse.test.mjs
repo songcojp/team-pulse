@@ -37,14 +37,23 @@ test('history retains closed chats, correct order and task titles without prompt
   assert.deepEqual(result.map(t=>[t.state,t.title]),[['closed','two'],['working','current']])
   assert.ok(!JSON.stringify(result).includes('secret'))
 })
-test('only real directional pairs, no accidental self, unassigned or ambiguous links',()=>{
+test('only real directional pairs, no accidental self, unassigned or ambiguous links, and handoff/question retired from events',()=>{
   const rows=[{session_id:'1',workspace:'folder:one'},{session_id:'2',workspace:'folder:two'}]
   const msg={id:'M',sender:'1',recipient:'2',type:'handoff',at:500,body:'secret'}
   const events=correlate(bots,rows,[msg,{...msg,recipient:'1'},{...msg,sender:'x'},
-    {...msg,sender:'2',recipient:'1',type:'question'},{...msg,type:'status'}])
-  assert.deepEqual(events.map(e=>[e.from,e.to,e.type]),[['a','b','dispatch'],['b','a','collaboration'],['a','b','message']])
+    {...msg,sender:'2',recipient:'1',type:'question'},
+    {...msg,id:'S',type:'status'},
+    {...msg,id:'A',type:'status',payload:{botAnswer:{from:'a'}}},
+    {...msg,id:'N',type:'status',payload:{botRequestNotice:'q1'}},
+    {...msg,id:'E',type:'escalation'},
+    {...msg,id:'O',sender:'term_1',type:'status'}])
+  assert.deepEqual(events.map(e=>[e.id,e.from,e.to,e.type]),[
+    ['S','a','b','message'],
+    ['E','a','b','escalation'],
+    ['O','owner','b','message']
+  ])
   assert.ok(!JSON.stringify(events).includes('secret'))
-  assert.deepEqual(correlate([...bots,a],rows,[msg]),[])
+  assert.deepEqual(correlate([...bots,a],rows,[{...msg,type:'status'}]),[])
 })
 test('SQLite bridge scopes to known local identities and one minute, tolerates missing message body',t=>{
   const root=mkdtempSync(join(tmpdir(),'pulse-'))
@@ -67,7 +76,8 @@ test('SQLite bridge scopes to known local identities and one minute, tolerates m
   assert.equal(local.bindings([{...a,name:'renamed'}]).length,0)
   const rows=local.bindings(bots)
   assert.equal(rows.length,2)
-  assert.deepEqual(local.events(rows,10000000).map(x=>x.id),['0','59'])
+  // handoff rows are retired from events(); untracked status messages emit cleanly.
+  assert.deepEqual(local.events(rows,10000000),[])
   db('orchestration.db',`ALTER TABLE messages ADD COLUMN subject;
     UPDATE messages SET subject='Example';
     INSERT INTO messages(id,from_handle,to_handle,type,created_at,subject)
@@ -79,7 +89,8 @@ test('SQLite bridge scopes to known local identities and one minute, tolerates m
   assert.deepEqual(history.map(x=>x.subject),['Result','Example','Example','Example','Example'])
   assert.equal(history[0].from,'b')
   assert.equal(history[0].to,'a')
-  assert.equal(history[1].type,'dispatch')
+  assert.equal(history[0].type,'message')
+  assert.equal(history[1].type,'handoff')
   assert.throws(()=>local.collaborations(rows,'x'))
 })
 test('Switching follows the profile, independent of display team',()=>{
