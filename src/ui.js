@@ -2547,7 +2547,8 @@
     const first=$('rtTaskDetails').firstElementChild
     first.tabIndex=-1
     first.focus({preventScroll:true})
-    first.scrollIntoView({block:'start'})
+    const header=detail.querySelector('.detailTop').getBoundingClientRect()
+    detail.scrollTop+=first.getBoundingClientRect().top-header.bottom-8
   }
   $('rtTaskDetails').onchange=e=>{
     if(e.target.id==='rtTask'){

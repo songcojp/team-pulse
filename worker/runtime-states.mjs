@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { clean, local } from './data.mjs'
 
@@ -54,7 +55,6 @@ const DEFAULT_TIMEOUTS = {
   pairedRemote: 3000,
   workerList: 3000,
   worktreePs: 3000,
-  agyWait: 3500,
   agyExec: 10000
 }
 
@@ -956,11 +956,12 @@ export function createRuntimeCollector(options = {}) {
   const geminiHome = options.geminiHome ?? env.ANTIGRAVITY_HOME ?? env.GEMINI_HOME ?? join(homeDir, '.gemini')
   const tmpDirs = options.tmpDirs
   const cliDisabled = Boolean(options.cliDisabled)
-  const onBackgroundUpdate = typeof options.onBackgroundUpdate === 'function' ? options.onBackgroundUpdate : null
+  const onUpdate = options.onBackgroundUpdate ?? options.onUpdate
   const ttls = { ...DEFAULT_TTLS, ...(options.ttls || {}) }
   const timeouts = { ...DEFAULT_TIMEOUTS, ...(options.timeouts || {}) }
 
   let envCache = null
+  let localFlight = null
   let workerCache = null
   let worktreePsCache = null
   let agyCache = null
@@ -968,6 +969,7 @@ export function createRuntimeCollector(options = {}) {
   let codexCache = null
   let creditCache = null
   const pairedCircuit = new Map()
+  const inFlightHostProbes = new Map()
   const lastKnownOnline = new Map()
 
   function trimPairedCaches(activeIds) {
@@ -1012,42 +1014,43 @@ export function createRuntimeCollector(options = {}) {
     }
   }
 
-  async function probePairedHost(entry, t) {
+  function pairedHost(entry, t) {
     const key = entry.id
     const cached = pairedCircuit.get(key)
-    if (cached) {
-      const ttl = cached.value.status === 'offline' ? ttls.pairedOffline : ttls.pairedOnline
-      if (t >= cached.at && t - cached.at < ttl) return cached.value
+    const ttl = cached?.value.status === 'offline' ? ttls.pairedOffline : ttls.pairedOnline
+    if (cached && t >= cached.at && t - cached.at < ttl) return cached.value
+    const pending = {
+      hostId: key, name: entry.name, kind: 'paired', platform: entry.hostPlatform,
+      status: 'unknown', errorCode: 'probing', lastSeenAt: entry.lastUsedAt ?? null,
+      botCount: 0, activeCount: 0, memory: null, locks: [{ resource: 'host', state: 'unknown' }]
     }
-
-    const selector = entry.id || entry.name
-    try {
-      await execOrca(['status'], {
-        environment: selector,
-        timeoutMs: timeouts.pairedStatus,
-        env,
-        platform
-      })
-    } catch (error) {
-      const errorCode = typeof error?.code === 'string' && error.code ? error.code : 'remote_runtime_unavailable'
-      const value = {
-        hostId: entry.id,
-        name: entry.name,
-        kind: 'paired',
-        platform: entry.hostPlatform || 'unknown',
-        status: 'offline',
-        lastSeenAt: lastKnownOnline.get(key) ?? entry.lastUsedAt ?? null,
-        errorCode,
-        botCount: 0,
-        activeCount: 0,
-        memory: null,
-        locks: [{ resource: 'host', state: 'unknown' }]
-      }
-      pairedCircuit.set(key, { at: t, value })
-      return value
+    if (!inFlightHostProbes.has(key)) {
+      // Even spawning the CLI can block briefly on Windows.
+      const flight = nextTurn().then(() => probePairedHost(entry)).catch(error => ({
+        ...pending, status: 'offline', lastSeenAt: lastKnownOnline.get(key) ?? pending.lastSeenAt,
+        errorCode: typeof error?.code === 'string' && error.code ? error.code : 'remote_runtime_unavailable'
+      })).then(value => {
+        inFlightHostProbes.delete(key)
+        // An environment may have been unpaired while its CLI request was outstanding.
+        if (!envCache?.list.some(e => e.id === key)) return
+        if (value.status !== 'offline') lastKnownOnline.set(key, value.lastSeenAt)
+        pairedCircuit.set(key, { at: clock(), value })
+        return onUpdate?.()
+      }).catch(() => {}) // Panel may have closed.
+      inFlightHostProbes.set(key, flight)
     }
+    return cached?.value ?? pending
+  }
 
-    lastKnownOnline.set(key, t)
+  async function probePairedHost(entry) {
+    const selector = entry.id
+    await execOrca(['status'], {
+      environment: selector,
+      timeoutMs: timeouts.pairedStatus,
+      env,
+      platform
+    })
+    const lastSeenAt = clock()
     const [botRes, agentRes] = await Promise.allSettled([
       execOrca(['bot', 'list'], {
         environment: selector,
@@ -1084,21 +1087,19 @@ export function createRuntimeCollector(options = {}) {
       errorCode = errorCode || agentRes.reason?.code || 'remote_agent_list_failed'
     }
 
-    const value = {
+    return {
       hostId: entry.id,
       name: entry.name,
       kind: 'paired',
       platform: entry.hostPlatform || 'unknown',
       status: degraded ? 'degraded' : 'online',
-      lastSeenAt: t,
+      lastSeenAt,
       errorCode,
       botCount,
       activeCount,
       memory: null,
       locks: [{ resource: 'host', state: 'unknown' }]
     }
-    pairedCircuit.set(key, { at: t, value })
-    return value
   }
 
   async function fetchWorkerList(t) {
@@ -1168,54 +1169,21 @@ export function createRuntimeCollector(options = {}) {
     }
   }
 
-  function startAgyRefresh(notifyOnComplete) {
-    if (agyInFlight) return agyInFlight
-    let timedOutOrReturned = false
-    const promise = (async () => {
-      try {
-        const payload = await execAgy(['usage', '--json'], {
-          timeoutMs: timeouts.agyExec,
-          env,
-          platform
-        })
-        agyCache = { at: clock(), value: parseAgyUsage(payload) }
-      } catch {
-        agyCache = { at: clock(), value: agyCache?.value || { G: null, T: null } }
-      } finally {
-        agyInFlight = null
-        if (timedOutOrReturned && onBackgroundUpdate) onBackgroundUpdate()
-      }
-    })()
-    promise.markDetached = () => {
-      timedOutOrReturned = true
-    }
-    if (notifyOnComplete) timedOutOrReturned = true
-    agyInFlight = promise
-    return promise
-  }
-
-  async function fetchAgyQuotas(t) {
-    if (cliDisabled) return { G: null, T: null }
+  function fetchAgyQuotas(t) {
+    if (cliDisabled) return null
     if (agyCache && t >= agyCache.at && t - agyCache.at < ttls.quotas) return agyCache.value
-    if (agyCache) {
-      startAgyRefresh(true)
-      return agyCache.value
+    if (!agyInFlight) {
+      agyInFlight = nextTurn()
+        .then(() => execAgy(['usage', '--json'], { timeoutMs: timeouts.agyExec, env, platform }))
+        .then(parseAgyUsage)
+        .catch(() => agyCache?.value ?? null)
+        .then(value => {
+          agyCache = { at: clock(), value }
+          agyInFlight = null
+          return onUpdate?.()
+        }).catch(() => {}) // Panel may have closed.
     }
-    const flight = startAgyRefresh(false)
-    let timer = null
-    const waitPromise = new Promise(resolveWait => {
-      timer = setTimeout(() => {
-        flight.markDetached?.()
-        resolveWait('timeout')
-      }, timeouts.agyWait)
-      timer.unref?.()
-    })
-    try {
-      await Promise.race([flight, waitPromise])
-    } finally {
-      if (timer) clearTimeout(timer)
-    }
-    return agyCache?.value || { G: null, T: null }
+    return agyCache?.value ?? null
   }
 
   async function fetchCodexQuota(t) {
@@ -1239,32 +1207,37 @@ export function createRuntimeCollector(options = {}) {
     return value
   }
 
+  function refreshLocal(t) {
+    if (localFlight) return localFlight
+    const flight = { notify: false }
+    localFlight = flight
+    Promise.allSettled([
+      fetchEnvironments(t), fetchWorkerList(t), fetchWorktreePs(t), fetchCodexQuota(t)
+    ]).then(() => {
+      localFlight = null
+      if (flight.notify) return onUpdate?.()
+    }).catch(() => {}) // Panel may have closed.
+    return flight
+  }
+
+  // Prime local caches alongside the initial board roster and workspace reads.
+  // Only a board read starts remote probes and agy.
+  refreshLocal(clock())
+
   async function collect({ bots = [], agents = [], workspaces = [], now } = {}) {
     const t = typeof now === 'number' && Number.isFinite(now) ? now : clock()
-
-    const [envList, workerList, psWorktrees, agyParsed, codexInfo] = await Promise.all([
-      fetchEnvironments(t).catch(() => []),
-      fetchWorkerList(t).catch(() => []),
-      fetchWorktreePs(t).catch(() => []),
-      fetchAgyQuotas(t).catch(() => ({ G: null, T: null })),
-      fetchCodexQuota(t).catch(() => ({ remainingPct: null, resetsAt: null, timestamp: null }))
-    ])
-
-    const pairedHosts = envList.length
-      ? await Promise.all(envList.map(entry => probePairedHost(entry, t).catch(() => ({
-          hostId: entry.id,
-          name: entry.name,
-          kind: 'paired',
-          platform: entry.hostPlatform || 'unknown',
-          status: 'offline',
-          lastSeenAt: lastKnownOnline.get(entry.id) ?? entry.lastUsedAt ?? null,
-          errorCode: 'probe_failed',
-          botCount: 0,
-          activeCount: 0,
-          memory: null,
-          locks: [{ resource: 'host', state: 'unknown' }]
-        }))))
-      : []
+    const flight = refreshLocal(clock())
+    // Give ready local results one event-loop turn. Expired worker and workspace
+    // reads can coincide with a peer expiry, so keep their last rows during I/O.
+    await nextTurn()
+    if (localFlight === flight) flight.notify = true
+    const envList = envCache?.list ?? []
+    const workerList = workerCache?.list ?? []
+    const psWorktrees = worktreePsCache?.list ?? []
+    const codexInfo = codexCache?.value ?? null
+    const refreshAt = clock()
+    const pairedHosts = envList.map(entry => pairedHost(entry, refreshAt))
+    const agyParsed = fetchAgyQuotas(refreshAt)
 
     const workerSummary = summarizeWorkers(workerList, homeDir)
     const creditFlags = fetchCreditFlags(t)

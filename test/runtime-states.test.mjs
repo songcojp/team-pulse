@@ -36,8 +36,10 @@ import {
 
 const demo = validate(readFiles('examples/demo'))
 
-test('paired host probe omits --environment local, uses 45s offline circuit breaker, and reports degraded online hosts', async () => {
+test('paired probes return immediately on cold and expired reads, cache results and notify once per flight', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   let clock = 1_000_000
+  let updates = 0
   const calls = []
   let remoteOnline = false
   let failRemoteAgentList = false
@@ -60,6 +62,7 @@ test('paired host probe omits --environment local, uses 45s offline circuit brea
       return { worktrees: [] }
     }
     if (args[0] === 'status' && opts.environment === 'env-magicx') {
+      await new Promise(resolve => setTimeout(resolve, 2500))
       if (!remoteOnline) throw Object.assign(Error('offline'), { code: 'remote_runtime_unavailable' })
       return { runtime: { state: 'ready' } }
     }
@@ -75,7 +78,8 @@ test('paired host probe omits --environment local, uses 45s offline circuit brea
 
   const collector = createRuntimeCollector({
     execOrca,
-    execAgy: async () => ({ command: { data: { groups: [] } } }),
+    execAgy: () => new Promise(() => {}), // Isolate host notifications.
+    onBackgroundUpdate: () => { updates++ },
     codexHome: '',
     geminiHome: '',
     tmpDirs: [],
@@ -89,8 +93,31 @@ test('paired host probe omits --environment local, uses 45s offline circuit brea
     }
   })
 
-  // 1. Offline probe -> caches offline for 45s.
-  const snap1 = await collector.collect({ bots: [{ id: 'b1' }], agents: [], workspaces: [] })
+  const read = () => collector.collect({ bots: [{ id: 'b1' }] })
+  async function refresh(previous) {
+    const before = updates
+    const start = performance.now()
+    const first = await read()
+    const second = await read()
+    const elapsed = performance.now() - start
+    assert.ok(elapsed < 250, `two reads took ${elapsed} ms`)
+    assert.equal(first.hosts[0].botCount, 1)
+    assert.deepEqual(first.hosts[1], previous)
+    assert.deepEqual(second.hosts[1], previous)
+    assert.equal(calls.filter(c => c.args[0] === 'status').length, before + 1)
+    assert.equal(updates, before)
+    clock += 2500
+    t.mock.timers.tick(2500)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(updates, before + 1)
+    return read()
+  }
+
+  const snap1 = await refresh({
+    hostId: 'env-magicx', name: 'sjk-MagicX', kind: 'paired', platform: 'linux',
+    status: 'unknown', errorCode: 'probing', lastSeenAt: 900_000,
+    botCount: 0, activeCount: 0, memory: null, locks: [{ resource: 'host', state: 'unknown' }]
+  })
   assert.equal(snap1.hosts.length, 2)
   assert.equal(snap1.hosts[0].hostId, 'local')
   assert.equal(snap1.hosts[0].name, 'Song-JP')
@@ -111,18 +138,19 @@ test('paired host probe omits --environment local, uses 45s offline circuit brea
   })
   assert.equal(calls.filter(c => c.args[0] === 'status').length, 1)
   assert.equal(calls.find(c => c.args[0] === 'status').timeoutMs, 2500)
+  assert.equal(calls.find(c => c.args[0] === 'environment').environment, null)
 
   // 2. Within 45s circuit window -> 0 additional status probes!
-  clock += 20_000
-  const snap2 = await collector.collect({ bots: [{ id: 'b1' }], agents: [], workspaces: [] })
+  clock += 44_999
+  const snap2 = await read()
   assert.equal(snap2.hosts[0].status, 'online')
   assert.equal(snap2.hosts[1].status, 'offline')
   assert.equal(calls.filter(c => c.args[0] === 'status').length, 1)
 
   // 3. After 45s expires -> re-probes and comes online.
   remoteOnline = true
-  clock += 26_000
-  const snap3 = await collector.collect({ bots: [{ id: 'b1' }], agents: [], workspaces: [] })
+  clock++
+  const snap3 = await refresh(snap2.hosts[1])
   assert.equal(calls.filter(c => c.args[0] === 'status').length, 2)
   assert.equal(snap3.hosts[1].status, 'online')
   assert.equal(snap3.hosts[1].botCount, 2)
@@ -131,9 +159,12 @@ test('paired host probe omits --environment local, uses 45s offline circuit brea
   assert.deepEqual(snap3.hosts[1].locks, [{ resource: 'host', state: 'unknown' }])
 
   // 4. Online cache expires after 15s; partial remote failure marks degraded while preserving lastSeenAt.
-  clock += 16_000
+  clock += 14_999
+  assert.deepEqual((await read()).hosts[1], snap3.hosts[1])
+  assert.equal(calls.filter(c => c.args[0] === 'status').length, 2)
+  clock++
   failRemoteAgentList = true
-  const snap4 = await collector.collect({ bots: [{ id: 'b1' }], agents: [], workspaces: [] })
+  const snap4 = await refresh(snap3.hosts[1])
   assert.equal(snap4.hosts[1].status, 'degraded')
   assert.equal(snap4.hosts[1].botCount, 2)
   assert.equal(snap4.hosts[1].activeCount, 0)
@@ -141,11 +172,54 @@ test('paired host probe omits --environment local, uses 45s offline circuit brea
 
   // 5. Going offline again keeps lastKnownOnline timestamp.
   const onlineTs = snap4.hosts[1].lastSeenAt
-  clock += 16_000
+  clock += 15_000
   remoteOnline = false
-  const snap5 = await collector.collect({ bots: [{ id: 'b1' }], agents: [], workspaces: [] })
+  const snap5 = await refresh(snap4.hosts[1])
   assert.equal(snap5.hosts[1].status, 'offline')
   assert.equal(snap5.hosts[1].lastSeenAt, onlineTs)
+})
+
+test('slow local CLI refresh preserves rows when local and peer caches expire together', async () => {
+  let clock = 1000
+  let workerCalls = 0
+  let updates = 0
+  const workers = Promise.withResolvers()
+  const peer = Promise.withResolvers()
+  const collector = createRuntimeCollector({
+    now: () => clock, codexHome: '', geminiHome: '', tmpDirs: [],
+    onBackgroundUpdate: () => { updates++ },
+    execAgy: () => new Promise(() => {}),
+    execOrca: async args => {
+      if (args[0] === 'environment') return { environments: [{ id: 'peer' }] }
+      if (args[0] === 'status') {
+        if (clock > 1000) return peer.promise
+        throw Error('offline')
+      }
+      if (args[0] === 'orchestration') {
+        if (++workerCalls > 1) return workers.promise
+        return { workers: [{ dispatchId: 'cached', state: 'ready', liveness: 'live', outcome: 'in_progress' }] }
+      }
+      return { worktrees: [], bots: [], agents: [] }
+    }
+  })
+  const read = () => collector.collect({ bots: [{ id: 'local' }] })
+  await read()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(updates, 1)
+  clock += 45_000
+  for (const snap of [await read(), await read()]) {
+    assert.equal(snap.hosts[0].botCount, 1)
+    assert.equal(snap.hosts[1].status, 'offline')
+    assert.ok(snap.workerLookup.has('cached'))
+  }
+  assert.equal(workerCalls, 2)
+  workers.resolve({ workers: [] })
+  peer.resolve({})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(updates, 3)
+  const refreshed = await read()
+  assert.equal(refreshed.hosts[1].status, 'online')
+  assert.equal(refreshed.workerLookup.size, 0)
 })
 
 test('stripOrcaBindingEnv, bounded worker-list pagination, liveness/outcome enrichment, and reclaimable cap', async () => {
@@ -659,11 +733,13 @@ test('G/O/T/P quotas: bands, caps, disabled P, Codex 64KiB tail reader, boolean-
   // Non-blocking stale-while-revalidate agy cold start
   let bgNotified = 0
   let agyCalls = 0
+  const pending = Promise.withResolvers()
+  const updated = Promise.withResolvers()
   const slowCollector = createRuntimeCollector({
     execOrca: async args => (args[0] === 'environment' ? { environments: [] } : args[0] === 'worktree' ? { worktrees: [] } : { workers: [] }),
     execAgy: async () => {
       agyCalls += 1
-      await new Promise(resolve => setTimeout(resolve, 120))
+      await pending.promise
       return {
         command: {
           data: {
@@ -677,8 +753,7 @@ test('G/O/T/P quotas: bands, caps, disabled P, Codex 64KiB tail reader, boolean-
     codexHome: '',
     geminiHome: '',
     tmpDirs: [],
-    timeouts: { agyWait: 25, agyExec: 5000 },
-    onBackgroundUpdate: () => { bgNotified += 1 }
+    onBackgroundUpdate: () => { bgNotified += 1; updated.resolve() }
   })
 
   const t0 = Date.now()
@@ -686,7 +761,11 @@ test('G/O/T/P quotas: bands, caps, disabled P, Codex 64KiB tail reader, boolean-
   const elapsed = Date.now() - t0
   assert.ok(elapsed < 100, `cold call should return before slow agy finishes (got ${elapsed}ms)`)
   assert.equal(cold.quotas.pools.G.band, 'unknown')
-  await new Promise(resolve => setTimeout(resolve, 180))
+  assert.equal((await slowCollector.collect()).quotas.pools.G.band, 'unknown')
+  assert.equal(agyCalls, 1)
+  assert.equal(bgNotified, 0)
+  pending.resolve()
+  await updated.promise
   assert.equal(bgNotified, 1)
   const warm = await slowCollector.collect({ bots: [], agents: [], workspaces: [] })
   assert.equal(warm.quotas.pools.G.remainingPct, 75)

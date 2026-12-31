@@ -366,7 +366,7 @@
   "rtOff": "꺼짐",
   "rtActive": "활성 {active}/{cap}",
   "rtReclaim": "{count}개 회수 가능",
-  "rtShortReclaim": "회수 가능 {count}",
+  "rtShortReclaim": "{count}개 회수 가능",
   "rtCreditsOn": "크레딧 사용",
   "rtCreditsOff": "크레딧 미사용",
   "rtCreditsUnknown": "크레딧 설정 알 수 없음",

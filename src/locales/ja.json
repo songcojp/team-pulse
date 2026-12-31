@@ -366,7 +366,7 @@
   "rtOff": "オフ",
   "rtActive": "稼働中 {active}/{cap}",
   "rtReclaim": "{count} 件解放可能",
-  "rtShortReclaim": "解放可 {count}",
+  "rtShortReclaim": "{count} 件解放可",
   "rtCreditsOn": "クレジット使用",
   "rtCreditsOff": "クレジット不使用",
   "rtCreditsUnknown": "クレジット設定不明",

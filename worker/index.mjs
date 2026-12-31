@@ -129,7 +129,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
   let last, targets=new Map(), tail=Promise.resolve()
   const center=commandCenter({storage,panels:{...orca.panels,post:(name,payload)=>name==='board.changed'?postBoardChanged(true):orca.panels.post(name,payload)}},metadata,read,()=>last)
   const runtime=telemetry??createRuntimeCollector({
-    cliDisabled:read!==readOrca,
+    cliDisabled:cli!==readOrca,
     onBackgroundUpdate:()=>postBoardChanged(false)
   })
   function serial(fn) {

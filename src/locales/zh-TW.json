@@ -366,7 +366,7 @@
   "rtOff": "關閉",
   "rtActive": "運作中 {active}/{cap}",
   "rtReclaim": "可回收 {count} 個",
-  "rtShortReclaim": "可回收 {count}",
+  "rtShortReclaim": "{count} 個可回收",
   "rtCreditsOn": "點數已啟用",
   "rtCreditsOff": "點數已關閉",
   "rtCreditsUnknown": "點數狀態未知",

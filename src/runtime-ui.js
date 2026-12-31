@@ -5,6 +5,7 @@ const bands={
   empty:['■','blocked','rtEmpty'],unknown:['?','idle','unknown']
 }
 const states={
+  unknown:bands.unknown,
   online:['●','working','rtOnline'],degraded:['△','waiting','rtDegraded'],offline:['×','sub','rtOffline'],
   live:['●','working','rtLive'],exited:['○','sub','rtExited'],unverifiable:['?','idle','rtUnverifiable'],
   in_progress:['●','working','rtInProgress'],succeeded:['✓','working','rtSucceeded'],

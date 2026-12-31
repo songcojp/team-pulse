@@ -366,7 +366,7 @@
   "rtOff": "AUS",
   "rtActive": "Aktiv {active}/{cap}",
   "rtReclaim": "{count} freigebbar",
-  "rtShortReclaim": "Freigabe {count}",
+  "rtShortReclaim": "{count} freigebbar",
   "rtCreditsOn": "Guthaben an",
   "rtCreditsOff": "Guthaben aus",
   "rtCreditsUnknown": "Guthaben unbekannt",

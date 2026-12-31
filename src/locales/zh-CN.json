@@ -366,7 +366,7 @@
   "rtOff": "关闭",
   "rtActive": "活跃 {active}/{cap}",
   "rtReclaim": "可回收 {count} 个",
-  "rtShortReclaim": "可回收 {count}",
+  "rtShortReclaim": "{count} 个可回收",
   "rtCreditsOn": "积分已启用",
   "rtCreditsOff": "积分已关闭",
   "rtCreditsUnknown": "积分状态未知",

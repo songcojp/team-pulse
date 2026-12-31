@@ -366,7 +366,7 @@
   "rtOff": "INATIVO",
   "rtActive": "Ativos {active}/{cap}",
   "rtReclaim": "{count} para liberar",
-  "rtShortReclaim": "Liberáveis {count}",
+  "rtShortReclaim": "{count} liberáveis",
   "rtCreditsOn": "Créditos ativos",
   "rtCreditsOff": "Créditos desativados",
   "rtCreditsUnknown": "Créditos desconhecidos",

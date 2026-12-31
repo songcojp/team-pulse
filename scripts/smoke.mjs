@@ -243,7 +243,7 @@ async function verifyRuntime(browser,surface){
         const target=matchMedia('(pointer: coarse)').matches?44:32
         return document.documentElement.scrollWidth<=innerWidth &&
           [...document.querySelectorAll('#detail,.rt,.rtTree')].every(n=>n.scrollWidth<=n.clientWidth) &&
-          [...document.querySelectorAll('.rt .rtControl')].filter(n=>n.offsetHeight)
+          [...document.querySelectorAll('.rt .rtControl,.rt a[href],.rt select')].filter(n=>n.offsetHeight)
             .every(n=>n.offsetHeight>=target && n.offsetWidth>=target)
       })
       assert.ok(valid,surface+' '+language+' runtime layout')
@@ -251,6 +251,20 @@ async function verifyRuntime(browser,surface){
     await page.evaluate(async()=>{board.language='en';await pulse.refresh()})
     await page.keyboard.press('Escape')
     assert.equal(await el(trigger+':focus').count(),1)
+    await page.setViewportSize({width:160,height:370})
+    await el(trigger).click()
+    const reflow=await page.evaluate(()=>{
+      const dialog=document.querySelector('#detail')
+      return {
+        page:document.documentElement.scrollWidth-innerWidth,
+        dialog:dialog.scrollWidth-dialog.clientWidth,
+        clearance:Math.round(document.querySelector('#rtTaskDetails .detailSection').getBoundingClientRect().top-
+          dialog.querySelector('.detailTop').getBoundingClientRect().bottom)
+      }
+    })
+    assert.deepEqual(reflow,{page:0,dialog:0,clearance:8})
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({width:320,height:900})
     await el('[data-view=items]').click()
     await el('#list .task').click()
     await el('#list [data-rt-task]').click()
@@ -302,16 +316,19 @@ async function verifyRuntime(browser,surface){
     })
     assert.match(await text('#rtLocal'),/900\/16384 MiB.*○ 0 locks/)
     assert.match(await text('#rtPeer'),/△ Degraded/)
-    assert.match(await text('#rtTotals'),/Reclaim 0.*Credits off/s)
+    assert.match(await text('#rtTotals'),/0 reclaimable.*Credits off/s)
     assert.match(await text(live),/Unverifiable.*Succeeded/s)
     assert.doesNotMatch(await text(live),/Released/)
     await page.evaluate(async()=>{
       board.hosts[0].locks=[{state:'unknown'}]
+      board.hosts[1].status='unknown'
       board.quotas.creditFlags.useAiCredits=null
       board.tasks.find(j=>j.dispatchId==='d2').outcome='stopped'
       await pulse.refresh()
     })
     assert.match(await text('#rtLocal'),/\? — locks/)
+    assert.match(await text('#rtPeer'),/sjk-MagicX \? Unknown/)
+    assert.ok(await el('#warning').isHidden())
     assert.match(await text('#rtTotals'),/Credits unknown/)
     assert.match(await text(live),/Stopped/)
     await page.evaluate(async()=>{

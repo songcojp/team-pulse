@@ -366,7 +366,7 @@
   "rtOff": "OFF",
   "rtActive": "Active {active}/{cap}",
   "rtReclaim": "{count} reclaimable",
-  "rtShortReclaim": "Reclaim {count}",
+  "rtShortReclaim": "{count} reclaimable",
   "rtCreditsOn": "Credits on",
   "rtCreditsOff": "Credits off",
   "rtCreditsUnknown": "Credits unknown",

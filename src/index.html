@@ -965,11 +965,17 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
 .rt .rtLink>span:first-of-type{flex:1 1 120px}
 .rt .rtLink [role=status]{flex-basis:100%;color:var(--sub)}
 .rt .rtValue{user-select:text}
-.rt a{color:var(--mint);text-underline-offset:2px}
+.rt a[href]{
+  display:inline-flex;align-items:center;box-sizing:border-box;min-height:32px;min-width:32px;
+  padding:4px 6px;overflow-wrap:anywhere;max-inline-size:100%;color:var(--mint);text-underline-offset:2px
+}
 .rt h3{margin-bottom:6px}
 .rt dl{display:grid;grid-template-columns:112px minmax(0,1fr);gap:5px 10px;margin:6px 0}
 .rt dt,.rt p{color:var(--sub)}
 .rt dd{margin:0}
+.rt select{
+  border:1px solid var(--rt-edge);background:var(--field);color:var(--text);min-height:32px;box-sizing:border-box
+}
 .rt #rtTask{width:100%;margin-bottom:6px}
 .rt.meta{color:var(--sub)}
 .rt.meta time,.rt.meta .state{flex:none}
@@ -1011,8 +1017,30 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   .rt .rtLink>span:first-of-type{flex-basis:calc(100% - 24px)}
   .rt .rtLink .rtPill{margin-inline-start:20px}
 }
+@media(max-width:340px){
+  #detail{width:calc(100% - 12px);border-radius:10px}
+  .detailTop,#binding,.detailSection{padding:8px}
+  .detailTop,#detail article .meta{
+    flex-wrap:wrap;gap:4px;white-space:normal;min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere
+  }
+  #detail article .meta>*{min-inline-size:0;max-inline-size:100%;white-space:normal}
+  #detail article .meta .cut{flex-basis:100%}
+  #profileMeta{gap:2px 6px}
+}
+@media(max-width:240px){
+  #list article .meta,.rt .rtTree{flex-wrap:wrap}
+  #chart{grid-template-columns:minmax(0,1fr)}
+  #chart .title,#graphBar{padding-inline:4px}
+  .chartName{max-inline-size:100%}
+  #graphTitle{white-space:normal}
+  #detailBadge{display:none}
+  #closeDetail{position:absolute;top:6px;right:6px}
+  #detailName{padding-inline-end:40px;min-height:36px;font-size:14px}
+  #detail .actionRow{grid-template-columns:minmax(0,1fr)}
+  #detail .detailSection>.row h3{flex-basis:100%}
+}
 @media(pointer:coarse){
-  .rt .rtControl,.rt select{min-width:44px;min-height:44px}
+  .rt .rtControl,.rt select,.rt a[href]{min-width:44px;min-height:44px}
 }
 @media(forced-colors:active){
   .rt{--rt-edge:ButtonText;--rt-focus:Highlight}
