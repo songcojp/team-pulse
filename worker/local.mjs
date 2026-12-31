@@ -1,6 +1,7 @@
 import {join} from 'node:path'
 import {existsSync,readdirSync} from 'node:fs'
 import {runtimePaths} from './paths.mjs'
+import {normalizeCheckState,parsePrRef} from './runtime-states.mjs'
 
 export const PULSE_MS = {replied:10000,completed:12000,unanswered:15000}
 const ESCALATION_WINDOW_MS = 900000
@@ -147,19 +148,22 @@ export function localMetadata(root=runtimePaths().data) {
     return {handleMap, sessionToBot, runSessionMap, resolve}
   }
 
+  function profileDirPath() {
+    if(hasFile('profiles/local-default/profile-state.db')) return 'profiles/local-default'
+    if(hasFile('profile-state.db')) return ''
+    if(!hasFile('profiles')) return null
+    const options=readdirSync(join(root,'profiles'),{withFileTypes:true})
+      .filter(d=>d.isDirectory() && existsSync(join(root,'profiles',d.name,'profile-state.db')))
+    if(options.length!==1) return null
+    return join('profiles',options[0].name)
+  }
+
   function bindings(roster) {
     // Some Orca hosts use a single named profile or a flat data root.
     // Never pick an arbitrary account when several profiles exist.
-    let path='profiles/local-default/profile-state.db'
-    if(!hasFile(path)){
-      if(hasFile('profile-state.db')) path='profile-state.db'
-      else{
-        const options=readdirSync(join(root,'profiles'),{withFileTypes:true})
-          .filter(d=>d.isDirectory() && existsSync(join(root,'profiles',d.name,'profile-state.db')))
-        if(options.length!==1) throw Error('No unique Orca profile')
-        path=join('profiles',options[0].name,'profile-state.db')
-      }
-    }
+    const dir=profileDirPath()
+    if(dir===null) throw Error('No unique Orca profile')
+    const path=dir?join(dir,'profile-state.db'):'profile-state.db'
     const rows=query(path,`
       SELECT value ->> '$.id' AS id, value ->> '$.name' AS name,
         value ->> '$.agent' AS agent, value ->> '$.launch.model' AS model,
@@ -989,31 +993,243 @@ export function localMetadata(root=runtimePaths().data) {
     return chats.length===1 ? chats[0].id : null
   }
 
+  function readPrStatus(prRefs, botPrWatches=[], now=Date.now()) {
+    const parsedList = []
+    const seenKeys = new Set()
+    for(const raw of prRefs) {
+      const parsed = parsePrRef(raw)
+      if(!parsed || seenKeys.has(parsed.prKey)) continue
+      seenKeys.add(parsed.prKey)
+      parsedList.push(parsed)
+    }
+    if(!parsedList.length) return {}
+
+    const prMap = new Map()
+    const keyByLower = new Map()
+    const keyByUrl = new Map()
+    for(const p of parsedList) {
+      prMap.set(p.prKey,{url:p.url,checkState:null,prState:null,observedAt:0})
+      keyByLower.set(p.prKey.toLowerCase(),p.prKey)
+      keyByUrl.set(p.url.toLowerCase(),p.prKey)
+    }
+    const prKeys = parsedList.map(p => p.prKey)
+    const prUrls = parsedList.map(p => p.url)
+
+    if(hasFile('agent-session-domain.db')) {
+      try {
+        withDb('agent-session-domain.db', sdb => {
+          const sTables = tableSet(sdb)
+          const keyList = JSON.stringify(prKeys)
+          if(sTables.has('pr_check_events')) {
+            const evCols = colSet(sdb,'pr_check_events')
+            const curExpr = evCols.has('is_current_head') ? 'is_current_head' : '0'
+            const obsExpr = evCols.has('observed_at') ? 'observed_at' : '0'
+            const idExpr = evCols.has('id') ? 'id' : 'rowid'
+            const rows = sdb.prepare(`
+              SELECT pr_key, verdict, ${curExpr} AS is_current_head, ${obsExpr} AS observed_at, ${idExpr} AS sort_id
+              FROM pr_check_events
+              WHERE pr_key IN (SELECT value FROM json_each(?))
+              ORDER BY ${curExpr} DESC, ${obsExpr} DESC, ${idExpr} DESC`).all(keyList)
+            const chosen = new Set()
+            for(const r of rows) {
+              const canon = keyByLower.get(String(r.pr_key || '').toLowerCase())
+              if(!canon || chosen.has(canon)) continue
+              const norm = normalizeCheckState(r.verdict)
+              if(!norm) continue
+              const entry = prMap.get(canon)
+              entry.checkState = norm
+              entry.observedAt = Number(r.observed_at) || 0
+              chosen.add(canon)
+            }
+          }
+          if(sTables.has('pr_pending_heads')) {
+            const phCols = colSet(sdb,'pr_pending_heads')
+            const movedCond = phCols.has('moved_at') ? 'moved_at IS NULL' : '1=1'
+            const expCond = phCols.has('expires_at') ? '(expires_at IS NULL OR expires_at > ?)' : '1=1'
+            const firstExpr = phCols.has('first_seen_at') ? 'first_seen_at' : '0'
+            const args = phCols.has('expires_at') ? [keyList, now] : [keyList]
+            const rows = sdb.prepare(`
+              SELECT pr_key, ${firstExpr} AS first_seen_at
+              FROM pr_pending_heads
+              WHERE pr_key IN (SELECT value FROM json_each(?)) AND ${movedCond} AND ${expCond}`).all(...args)
+            for(const r of rows) {
+              const canon = keyByLower.get(String(r.pr_key || '').toLowerCase())
+              if(!canon) continue
+              const entry = prMap.get(canon)
+              const seenAt = Number(r.first_seen_at) || 0
+              if(!entry.checkState || seenAt > entry.observedAt) {
+                entry.checkState = 'pending'
+                entry.observedAt = seenAt
+              }
+            }
+          }
+          if(sTables.has('pr_check_contexts')) {
+            const rows = sdb.prepare(`
+              SELECT pr_key, last_state
+              FROM pr_check_contexts
+              WHERE pr_key IN (SELECT value FROM json_each(?))`).all(keyList)
+            const rank = {failure:4,pending:3,success:2,cancelled:1,neutral:0}
+            const bestCtx = new Map()
+            for(const r of rows) {
+              const canon = keyByLower.get(String(r.pr_key || '').toLowerCase())
+              if(!canon) continue
+              const norm = normalizeCheckState(r.last_state)
+              if(!norm) continue
+              const prev = bestCtx.get(canon)
+              if(!prev || (rank[norm] ?? -1) > (rank[prev] ?? -1)) bestCtx.set(canon, norm)
+            }
+            for(const [canon, state] of bestCtx) {
+              const entry = prMap.get(canon)
+              if(!entry.checkState) entry.checkState = state
+            }
+          }
+        })
+      } catch { /* Optional PR check enrichment. */ }
+    }
+
+    try {
+      const dir = profileDirPath()
+      const ghRel = dir !== null
+        ? (dir ? join(dir,'orca-github-cache.db') : 'orca-github-cache.db')
+        : (hasFile('profiles/local-default/orca-github-cache.db') ? 'profiles/local-default/orca-github-cache.db' : null)
+      if(ghRel && hasFile(ghRel)) {
+        withDb(ghRel, gdb => {
+          const gTables = tableSet(gdb)
+          if(!gTables.has('rows')) return
+          const rows = gdb.prepare(`
+            SELECT value FROM rows
+            WHERE key LIKE 'pr%'
+              AND json_extract(value,'$.data.url') IN (SELECT value FROM json_each(?))`)
+            .all(JSON.stringify(prUrls))
+          for(const r of rows) {
+            const obj = parseJson(r.value)
+            const data = obj?.data
+            if(!data || typeof data !== 'object') continue
+            const canon = keyByUrl.get(String(data.url || '').toLowerCase())
+            if(!canon) continue
+            const entry = prMap.get(canon)
+            if(typeof data.url === 'string' && data.url) entry.url = data.url
+            if(typeof data.state === 'string' && !entry.prState) entry.prState = data.state.toLowerCase()
+            if(!entry.checkState) {
+              const state = normalizeCheckState(data.checksSummary?.state) || normalizeCheckState(data.checksStatus)
+              if(state) entry.checkState = state
+            }
+          }
+        })
+      }
+    } catch { /* Optional GitHub cache enrichment. */ }
+
+    for(const w of botPrWatches) {
+      const parsed = parsePrRef(w?.pr_subject)
+      if(!parsed) continue
+      const canon = keyByLower.get(parsed.prKey.toLowerCase())
+      if(!canon) continue
+      const entry = prMap.get(canon)
+      const data = parseJson(w.data)
+      if(data && typeof data === 'object') {
+        if(!entry.checkState) {
+          const state = normalizeCheckState(data.checksStatus || data.checkState || data.verdict || data.checksSummary?.state)
+          if(state) entry.checkState = state
+        }
+        if(typeof data.url === 'string' && data.url) entry.url = data.url
+        if(typeof data.state === 'string' && !entry.prState) entry.prState = data.state.toLowerCase()
+      }
+    }
+
+    const out = {}
+    for(const [canon, info] of prMap) {
+      out[canon] = {
+        url: info.url,
+        checkState: info.checkState,
+        prState: info.prState
+      }
+    }
+    return out
+  }
+
   function workload(bots, now=Date.now()) {
     const since = now-86400000
-    const items = query('bot-items.sqlite',`
-      SELECT i.uid,i.number,i.owner_bot_id botId,i.chat_id chatId,i.status,
-        substr(i.title,1,180) title,i.last_activity_at updatedAt,
-        group_concat(l.ref) links
-      FROM items i LEFT JOIN item_links l ON l.item_uid=i.uid AND l.kind='dispatch'
-      WHERE i.owner_bot_id IN (SELECT value FROM json_each(?))
-        AND (i.closed_at IS NULL OR i.closed_at>=?)
-      GROUP BY i.uid ORDER BY i.number DESC`,JSON.stringify(bots.map(b=>b.id)),since)
-    const workers = query('orchestration.db',`
-      SELECT d.id,d.creator_orca_session_id creator,d.assignee_orca_session_id session,
-        d.creator_dispatch_id parent,d.status,w.worktree_id workspace,w.state,
-        coalesce(nullif(w.start_options ->> '$.runtime.model',''),
-          nullif(w.start_options ->> '$.launch.effective.model','')) model,
-        nullif(w.start_options ->> '$.launch.requested.model','') requestedModel,
-        coalesce(nullif(w.start_options ->> '$.launch.effective.agent',''),
-          nullif(w.start_options ->> '$.agent',''),
-          nullif(w.start_options ->> '$.launch.requested.agent','')) agent,
-        substr(coalesce(t.task_title,t.display_name),1,180) title,
-        unixepoch(coalesce(d.completed_at,d.progress_updated_at,w.updated_at,d.created_at))*1000 updatedAt
-      FROM dispatch_contexts d JOIN tasks t ON t.id=d.task_id
-      LEFT JOIN worker_dispatches w ON w.dispatch_id=d.id
-      WHERE (d.completed_at IS NULL OR unixepoch(d.completed_at)>=?)
-        AND coalesce(d.host_scope->>'$.hostId','local')='local'`,Math.floor(since/1000))
+    const botIdsJson = JSON.stringify(bots.map(b=>b.id))
+    let items = [], itemLinks = [], botPrWatches = []
+    withDb('bot-items.sqlite', idb => {
+      items = idb.prepare(`
+        SELECT i.uid,i.number,i.owner_bot_id botId,i.chat_id chatId,i.status,
+          substr(i.title,1,180) title,i.last_activity_at updatedAt,
+          group_concat(l.ref) links
+        FROM items i LEFT JOIN item_links l ON l.item_uid=i.uid AND l.kind='dispatch'
+        WHERE i.owner_bot_id IN (SELECT value FROM json_each(?))
+          AND (i.closed_at IS NULL OR i.closed_at>=?)
+        GROUP BY i.uid ORDER BY i.number DESC`).all(botIdsJson,since)
+      if(!items.length) return
+      const itemUidsJson = JSON.stringify(items.map(i=>i.uid))
+      const iTables = tableSet(idb)
+      if(iTables.has('item_links')) {
+        try {
+          const linkCols = colSet(idb,'item_links')
+          const orderCol = linkCols.has('added_event') ? 'added_event DESC' : 'rowid DESC'
+          itemLinks = idb.prepare(`
+            SELECT item_uid AS itemUid, kind, ref
+            FROM item_links
+            WHERE item_uid IN (SELECT value FROM json_each(?))
+            ORDER BY ${orderCol}`).all(itemUidsJson)
+        } catch { /* Optional enriched links. */ }
+      }
+      if(iTables.has('bot_pr_watches')) {
+        try {
+          const watchCols = colSet(idb,'bot_pr_watches')
+          const prRefList = itemLinks.filter(l=>l.kind==='pr').map(l=>l.ref)
+          if(watchCols.has('pr_subject') && prRefList.length) {
+            botPrWatches = idb.prepare(`
+              SELECT bot_id, pr_subject, item_uid, data
+              FROM bot_pr_watches
+              WHERE item_uid IN (SELECT value FROM json_each(?))
+                 OR pr_subject IN (SELECT value FROM json_each(?))`).all(itemUidsJson, JSON.stringify(prRefList))
+          } else {
+            botPrWatches = idb.prepare(`
+              SELECT bot_id, pr_subject, item_uid, data
+              FROM bot_pr_watches
+              WHERE item_uid IN (SELECT value FROM json_each(?))`).all(itemUidsJson)
+          }
+        } catch { /* Optional PR watch metadata. */ }
+      }
+    })
+    let workers = []
+    withDb('orchestration.db', orchDb => {
+      workers = orchDb.prepare(`
+        SELECT d.id,d.task_id taskId,d.creator_orca_session_id creator,d.assignee_orca_session_id session,
+          d.creator_dispatch_id parent,d.status,w.worktree_id workspace,w.state,
+          coalesce(nullif(w.start_options ->> '$.runtime.model',''),
+            nullif(w.start_options ->> '$.launch.effective.model','')) model,
+          nullif(w.start_options ->> '$.launch.requested.model','') requestedModel,
+          coalesce(nullif(w.start_options ->> '$.launch.effective.agent',''),
+            nullif(w.start_options ->> '$.agent',''),
+            nullif(w.start_options ->> '$.launch.requested.agent','')) agent,
+          substr(coalesce(t.task_title,t.display_name),1,180) title,
+          unixepoch(coalesce(d.completed_at,d.progress_updated_at,w.updated_at,d.created_at))*1000 updatedAt
+        FROM dispatch_contexts d JOIN tasks t ON t.id=d.task_id
+        LEFT JOIN worker_dispatches w ON w.dispatch_id=d.id
+        WHERE (d.completed_at IS NULL OR unixepoch(d.completed_at)>=?)
+          AND coalesce(d.host_scope->>'$.hostId','local')='local'`).all(Math.floor(since/1000))
+      if(workers.length && tableSet(orchDb).has('worker_terminal_resources')) {
+        try {
+          const wtrCols = colSet(orchDb,'worker_terminal_resources')
+          if(wtrCols.has('owner_dispatch_id') && wtrCols.has('release_state')) {
+            const idsJson = JSON.stringify(workers.map(w=>w.id))
+            const resRows = orchDb.prepare(`
+              SELECT owner_dispatch_id AS dispatchId, release_state AS releaseState
+              FROM worker_terminal_resources
+              WHERE owner_dispatch_id IN (SELECT value FROM json_each(?))`).all(idsJson)
+            const byDispatch = new Map(resRows.map(r=>[r.dispatchId,r.releaseState]))
+            for(const w of workers) {
+              const rs = byDispatch.get(w.id)
+              if(rs) w.dbReleaseState = rs
+            }
+          }
+        } catch { /* Optional terminal resource state. */ }
+      }
+    })
+    const prRefs = itemLinks.filter(l => l.kind==='pr').map(l => l.ref)
+    const prStatus = prRefs.length ? readPrStatus(prRefs, botPrWatches, now) : {}
     const sessionIds = [...new Set([
       ...workers.map(w=>w.creator),
       ...workers.map(w=>w.session),
@@ -1025,7 +1241,7 @@ export function localMetadata(root=runtimePaths().data) {
         record_json ->> '$.provider' AS agent,
         record_json ->> '$.options.model' AS model
       FROM agent_session_records WHERE session_id IN (SELECT value FROM json_each(?))`,JSON.stringify(sessionIds)) : []
-    return {items,workers,sessions}
+    return {items,workers,sessions,itemLinks,prStatus}
   }
 
   function reports(steps) {

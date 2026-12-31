@@ -1874,6 +1874,7 @@
       '<span class="agentName">'+esc(agent)+'</span><i aria-hidden="true">·</i>':''}<span class="modelName">${esc(name)}</span></span>`
   }
 
+  const runtime=pulse.runtimeUI({$,esc,t,time,renderInto})
   function taskMarkup(job,container = 'list') {
     const rawId = keyOf(job.id), id = esc(rawId)
     const list = container==='list'
@@ -1895,6 +1896,9 @@
     const info = job.kind==='item'
       ? t('item')+' · '+esc(t(({planned:'planning',needs_you:'needsYou',in_progress:'working'})[job.status]||job.status)||job.status)
       : `${t('project')} · ${esc(job.project || t('unspecified'))}`
+    const failed=job.failed || job.outcome==='failed'
+    const worker=job.kind==='worker'
+    const jobState=worker && data.error && isActive(job) ? 'unknown' : job.state
     return `<article data-task="${id}" class="${open ? 'open' : ''}">
       <div class="head">
         <button class="task flex" data-key="task-${prefix}" data-expand="${id}" data-container="${container}"
@@ -1904,10 +1908,11 @@
         ${job.canFocus ? `<button class="icon" title="${t('focus')}" aria-label="${t('focus')}"
           data-key="focus-${prefix}" data-focus="${id}" ${busy.has(`focus:${rawId}`) ? 'disabled' : ''}>${icon('focus')}</button>` : ''}
       </div>
-      <div class="meta">${job.failed||job.status==='canceled'?'<span style="color:var(--blocked)">'+t(job.failed?'unsuccessful':'canceled')+'</span>':status(job.state,false,blockedTask(job))}
+      <div class="meta${worker?' rt':''}">${failed||job.status==='canceled'?'<span style="color:var(--blocked)">'+t(failed?'unsuccessful':'canceled')+'</span>':status(jobState,false,blockedTask(job))}
         ${job.kind?'<small>'+t(job.kind==='item'?'items':'workers')+'</small>':''}<span class="cut" title="${esc(by)}">${esc(by)}</span>
         ${taskBinding(job)}<time>${esc(time(job.updatedAt))}</time></div>
-      ${open ? `<div class="info"><span>${list ? '' : esc(by)+'<br>'+esc(job.title)+'<br>'}${info}<br>${taskBinding(job,true)}</span>${!list && chat?'<br>':''}${chat}</div>` : ''}
+      ${runtime.worker(job)}
+      ${open ? `<div class="info"><span>${list ? '' : esc(by)+'<br>'+esc(job.title)+'<br>'}${info}<br>${taskBinding(job,true)}</span>${!list && chat?'<br>':''}${chat}${runtime.control(job,container,bots.has(keyOf(job.botId)))}</div>` : ''}
     </article>`
   }
 
@@ -2181,10 +2186,12 @@
     const active = jobsOf(b.id).filter(isActive).sort(taskOrder)
     $('activeTitle').textContent = t('activeTasks',{count:active.length})
     renderInto('activeTasks',active.map(job => taskMarkup(job,'detail')).join('') || empty(t('noActive')))
+    runtime.modal(jobsOf(b.id))
     renderHistory()
   }
 
   function resetDetail() {
+    runtime.select('')
     composeKind = ''
     records = null
     subjectInput.value = bodyInput.value = ''
@@ -2276,6 +2283,7 @@
   }
 
   function render() {
+    runtime.update(data,locale)
     commands.render()
     renderOrgControls()
     warn()
@@ -2533,6 +2541,21 @@
     }
   })
 
+  function showRuntimeTask(id) {
+    runtime.select(id)
+    runtime.modal(jobsOf(selected))
+    const first=$('rtTaskDetails').firstElementChild
+    first.tabIndex=-1
+    first.focus({preventScroll:true})
+    const header=detail.querySelector('.detailTop').getBoundingClientRect()
+    detail.scrollTop+=first.getBoundingClientRect().top-header.bottom-8
+  }
+  $('rtTaskDetails').onchange=e=>{
+    if(e.target.id==='rtTask'){
+      runtime.select(e.target.value)
+      runtime.modal(jobsOf(selected))
+    }
+  }
   detail.oncancel = e => {
     e.preventDefault()
     const focus = document.activeElement
@@ -2604,6 +2627,18 @@
         return showList()
     }
     if ('historyRetry' in d) return void loadHistory()
+    if ('rtCopy' in d) return void runtime.copy(button)
+    if ('rtTask' in d) {
+      const job=data.tasks.find(j=>j.id===d.rtTask)
+      if (!job) return
+      const bot=keyOf(job.botId)
+      if (!bots.has(bot)) {
+        runtime.toggleInline(job.id)
+        return renderList()
+      }
+      if (!detail.open) openDetail(bot,button)
+      return showRuntimeTask(job.id)
+    }
     if ('chat' in d && button.closest('article[data-task]')) return void openTaskChat(button)
     if ('chat' in d) return void act('chat',d.chat,d.session||'')
     if ('pin' in d) return void act('pin',d.pin)

@@ -3,6 +3,7 @@ import * as i18n from './i18n.js'
 import * as models from './models.js'
 import {suggest} from './planner.js'
 import {commandUI} from './command-ui.js'
+import {runtimeUI} from './runtime-ui.js'
 import {organizationSetup} from './organization-setup.js'
 import {reportLayout} from './reporting.js'
 import { animate, stagger } from 'motion'
@@ -56,7 +57,7 @@ function readyEditor(){
 }
 if(isBoard) setTimeout(readyEditor,3200)
 window.pulse={
-  isBoard,collaborationClock,suggest,commandUI,i18n,models,reportLayout,organizationSetup,
+  isBoard,collaborationClock,suggest,commandUI,runtimeUI,i18n,models,reportLayout,organizationSetup,
   async chat(id,chatId=''){
     const result=await request('chat',{id,chatId})
     if(result?.focused!==true || !result.chatId || (chatId ? result.chatId!==chatId : !result.home))

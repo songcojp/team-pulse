@@ -15,6 +15,7 @@ import {mergeWork} from './work.mjs'
 import {commandCenter} from './command.mjs'
 import {sendToBot,openChat} from './delivery.mjs'
 import {presets,bind} from './routes.mjs'
+import {createRuntimeCollector} from './runtime-states.mjs'
 
 const exec=promisify(execFile)
 function executable() {
@@ -53,7 +54,7 @@ export async function readOrca(...args) {
   return r.result
 }
 const KEY='board.v1'
-export default function activate(orca, read=readOrca, metadata, profile, paths=runtimePaths()) {
+export default function activate(orca, read=readOrca, metadata, profile, paths=runtimePaths(), telemetry) {
   metadata??=localMetadata(paths.data)
   const cli=read
   const openBoard=()=>cli('plugin','open',paths.key,'--editor',fileURLToPath(new URL('../Team.teampulse',import.meta.url)))
@@ -127,6 +128,10 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
   const cache=new Map()
   let last, targets=new Map(), tail=Promise.resolve()
   const center=commandCenter({storage,panels:{...orca.panels,post:(name,payload)=>name==='board.changed'?postBoardChanged(true):orca.panels.post(name,payload)}},metadata,read,()=>last)
+  const runtime=telemetry??createRuntimeCollector({
+    cliDisabled:cli!==readOrca,
+    onBackgroundUpdate:()=>postBoardChanged(false)
+  })
   function serial(fn) {
     const next=tail.then(fn)
     tail=next.catch(()=>{})
@@ -244,10 +249,27 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
         else {next.delete(t.id);t.canFocus=false}
       }
     }
-    let work=tasks,missions=last?.missions||[]
+    let runtimeSnap=null
+    try {runtimeSnap=await runtime.collect({bots,agents:sessions.agents,workspaces:ws,now:at})}
+    catch { /* Runtime telemetry is strictly additive and fail-open. */ }
+    let work=tasks,missions=last?.missions||[],merged=false
     if(bots.length && metadata.workload){
-      try {work=mergeWork(metadata.workload(bots,at),matches,sessions.agents,prefs,tasks,next)}
-      catch {flags.partial=true}
+      try {
+        work=mergeWork(metadata.workload(bots,at),matches,sessions.agents,prefs,tasks,next,{
+          workerLookup:runtimeSnap?.workerLookup||null,
+          worktreeById:runtimeSnap?.worktreeById||null
+        })
+        merged=true
+      } catch {flags.partial=true}
+    }
+    if(!merged){
+      const byId=runtimeSnap?.worktreeById||null
+      work=tasks.map(t=>{
+        const wt=byId?.get(next.get(t.id))
+        return {...t,worktreeMeta:wt?{repo:wt.repo||'',branch:wt.branch||'',
+          liveTerminalCount:Number.isFinite(wt.liveTerminalCount)?wt.liveTerminalCount:0,
+          isMainWorktree:Boolean(wt.isMainWorktree)}:null}
+      })
     }
     try {missions=await center.snapshot(work)}
     catch {flags.partial=true}
@@ -258,7 +280,8 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
       theme:validTheme(prefs.theme)?prefs.theme:'classic',
       ownerName:prefs.ownerName||'',chartCollapsed:prefs.chartCollapsed??false,
       organization:organizationModel(organization),organizationDraft:publicOrganizationDraft(prefs.organizationDraft,organization),
-      showCompleted:prefs.showCompleted??true,tasksExpanded:prefs.tasksExpanded===true,...activity()}
+      showCompleted:prefs.showCompleted??true,tasksExpanded:prefs.tasksExpanded===true,...activity(),
+      hosts:runtimeSnap?.hosts||[],worktrees:runtimeSnap?.worktrees||[],quotas:runtimeSnap?.quotas||null}
     return last
   }
   async function snapshot(reuseRoster){
@@ -268,6 +291,7 @@ export default function activate(orca, read=readOrca, metadata, profile, paths=r
       matches=[]
       return {...(last || {at:0,bots:[],tasks:[]}),partial:true,
         error:'unavailable',events:[],eventsAvailable:false,activeCollaborations:[],
+        hosts:last?.hosts||[],worktrees:last?.worktrees||[],quotas:last?.quotas||null,
         tasks:(last?.tasks || []).map(t=>({...t,canFocus:false}))}
     }
   }

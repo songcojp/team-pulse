@@ -59,7 +59,7 @@ async function checkReadingContrast(page,theme){
         .map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4)
         .reduce((sum,c,i)=>sum+c*[.2126,.7152,.0722][i],.05)
     }
-    const pairs=['bg','tile'].flatMap(bg=>['text','sub','working','waiting','blocked','done','idle','paused'].map(fg=>[fg,bg]))
+    const pairs=['bg','tile','field','card'].flatMap(bg=>['text','sub','mint','working','waiting','blocked','done','idle','paused'].map(fg=>[fg,bg]))
     pairs.push(['text','field'],['mint','tile'],['on-accent','mint'],['sub','canvas'])
     for(let i=1;i<=6;i++)pairs.push(['team-'+i,'tile'])
     const collabs=['collab-queued','collab-active','collab-delegated','collab-waiting','collab-needs-you','collab-replied','collab-completed','collab-unanswered']
@@ -128,6 +128,223 @@ async function openFixture(browser,surface,options,board=fixture,dir='panel'){
   await page.goto(pathToFileURL(resolve(dir,surface+'.html')).href)
   await page.waitForSelector('#map .node')
   return {page,errors}
+}
+
+async function verifyRuntime(browser,surface){
+  const now=Date.now(),reset=new Date(now+3600000).toISOString()
+  const pool=(id,remainingPct,band,active,cap)=>({id,remainingPct,band,active,cap,
+    status:id==='P'?'disabled':'ok',enabled:id!=='P',resetsAt:id==='G'?reset:null})
+  const quotas={updatedAt:now,activeTotal:7,globalCap:30,reclaimableCount:1,
+    reclaimableWorkers:[{dispatchId:'d1',agent:'codex',workspace:'Interface'}],
+    creditFlags:{useAiCredits:false,useG1Credits:true},
+    pools:{G:pool('G',72.9,'ok',3,18),O:pool('O',39.9,'low',2,4),T:pool('T',0.1,'critical',1,1),P:pool('P',null,'disabled',0,0)}}
+  const hosts=[{hostId:'local',kind:'local',name:'Song-JP',status:'online',lastSeenAt:now,
+    memory:{freeMb:1280,totalMb:16384,lowMemory:true},locks:[{resource:'build',state:'held'}]},
+    {hostId:'peer',kind:'paired',name:'sjk-MagicX',status:'offline',lastSeenAt:now-60000}]
+  const links=[
+    {kind:'file',ref:'src/example.js'},
+    {kind:'dispatch',ref:'d2'},{kind:'dispatch',ref:'d3'},
+    {kind:'automation',ref:'daily <review>'},
+    {kind:'url',label:'Project overview',url:'http://example.test/overview'},
+    ...['success','pending','failure','cancelled','neutral',null].map((checkState,i)=>({
+      kind:'pr',label:'example/ui#'+(20+i),url:'https://example.test/pull/'+(20+i),checkState})),
+    ...['file','url','dispatch'].map(kind=>({kind,label:'PRIVATE_MARKER',ref:'PRIVATE_MARKER',redacted:true,url:null})),
+    ...['javascript:','data:','blob:','file:','orca://pair','https://name:pass@host/','//example.test/'].map(url=>({
+      kind:'url',url:url+'PRIVATE_MARKER',label:'PRIVATE_MARKER'}))
+  ]
+  const job={...tasks[0],kind:'worker',id:'dispatch:d1',dispatchId:'d1',taskId:'task-1',session:'PRIVATE_SESSION',
+    state:'done',outcome:'failed',liveness:'exited',terminalState:'reclaimable',canFocus:false,links,
+    worktreeMeta:{repo:'example/interface',branch:'feature/'+('wide-'.repeat(16)),isMainWorktree:true,liveTerminalCount:3}}
+  const active={...job,id:'dispatch:d2',dispatchId:'d2',taskId:null,state:'working',outcome:'in_progress',
+    liveness:'live',terminalState:'active',canFocus:true,links:[],worktreeMeta:null}
+  const item={...tasks[1],kind:'item',status:'in_progress',links,botId:null}
+  const board={...fixture,language:'en',hosts,quotas,worktrees:[{hostId:'local'}],tasks:[active,item,job]}
+  const {page,errors}=await openFixture(browser,surface,{viewport:{width:1440,height:900},locale:'en',hasTouch:surface==='board'},board)
+  const el=s=>page.locator(s),text=s=>el(s).innerText()
+  const card='#list [data-task="dispatch:d1"]',live='#list [data-task="dispatch:d2"]'
+  const trigger=card+' [data-rt-task]',modal='#rtTaskDetails'
+  const photo=name=>page.screenshot({path:'artifacts/runtime-'+surface+'-'+name+'.png'})
+  const noLeaks=async()=>assert.doesNotMatch(await page.content(),/PRIVATE_MARKER|PRIVATE_SESSION/)
+  try{
+    page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push('Network request')})
+    await page.evaluate(()=>{
+      window.copied=[]
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async s=>{
+        if(window.deny)throw Error('denied')
+        copied.push(s)
+      }}})
+      const request=orca.plugin.request
+      orca.plugin.request=async(name,p)=>{
+        if(name==='board.focus'){window.focused=p.id;return true}
+        return request(name,p)
+      }
+    })
+    assert.equal(await el('#feedHeading + #rtStrip + #rtDetails + nav').count(),1)
+    assert.match(await text('#rtPeer'),/sjk-MagicX × Offline · last seen/)
+    assert.ok(await el('#warning').isHidden())
+    assert.match(await text('#rtLocal'),/Song-JP ● Online · 1.3\/16.0 GiB free △ Low RAM · ● 1 lock/)
+    assert.match(await text('#rtTotals'),/Active 7\/30.*1 reclaimable.*Credits on/s)
+    assert.equal(await el('#rtPools s').textContent(),'P')
+    assert.equal(await el('#rtPools [aria-label="P disabled"]').innerText(),'⊘ P: OFF')
+    assert.match(await text(live),/Live.*In progress.*Active/s)
+    assert.equal(await el(live+' .rtTree').count(),0)
+    assert.match(await text(card),/Exited.*Failed.*Reclaimable.*3 term.*Main/s)
+    assert.doesNotMatch(await text(card),/Done|Completed/)
+    await el('#rtToggle').click()
+    assert.equal(await el('#rtToggle').getAttribute('aria-expanded'),'true')
+    assert.match(await text('#rtDetails'),/Resets .*Reset unknown.*useAiCredits.*No.*useG1Credits.*Yes.*d1.*1280\/16384 MiB.*build ● Held/s)
+    await page.keyboard.press('Escape')
+    assert.ok(await el('#rtDetails').isHidden())
+    assert.equal(await el('#rtToggle:focus').count(),1)
+    await el('[data-view=members]').click()
+    assert.ok(await el('#rtStrip').isVisible())
+    await el('[data-view=workers]').click()
+    assert.match(await text('#rtTotals'),/Active 7\/30/)
+    await el(card+' .task').click()
+    await el(trigger).click()
+    assert.ok(await el('#detail').isVisible())
+    assert.equal(await el('#activeTasks [data-task="dispatch:d1"]').count(),0)
+    assert.match(await text(modal),/Item Links.*Passed.*Pending.*Failed.*Failed.*Unknown.*Unknown.*\[redacted\].*\[sensitive file\].*task-1.*d1.*Terminal can be reclaimed in Orca/s)
+    assert.equal(await el(modal+' a[target=_blank][rel="noopener noreferrer"]').count(),7)
+    assert.equal(await el(modal+' [data-rt-copy]').count(),3)
+    assert.equal(await el('#rtModalHosts').innerHTML(),await el('#rtDetails').innerHTML())
+    await noLeaks()
+    await photo('detail')
+    await el(modal+' [data-focus]').click()
+    assert.equal(await page.evaluate(()=>window.focused),'dispatch:d2')
+    await el(modal+' [data-rt-copy]').first().click()
+    assert.deepEqual(await page.evaluate(()=>copied),['d3'])
+    await page.evaluate(()=>window.deny=true)
+    await el(modal+' [data-rt-copy]').nth(1).click()
+    assert.match(await text(modal),/Copy unavailable · select text/)
+    assert.equal(await el(modal+' .rtValue').nth(2).innerText(),'src/example.js')
+    await page.evaluate(async()=>{
+      board.tasks.reverse()
+      board.tasks[0].taskId='updated-1'
+      await pulse.refresh()
+    })
+    assert.equal(await el('#rtTask').inputValue(),'dispatch:d1')
+    assert.match(await text(modal),/updated-1/)
+    await el('#rtTask').selectOption('dispatch:d2')
+    assert.match(await text(modal),/No links/)
+    await page.evaluate(async()=>{
+      board.tasks.find(j=>j.dispatchId==='d2').links=null
+      await pulse.refresh()
+    })
+    assert.match(await text(modal),/Unavailable/)
+    await el('#rtTask').selectOption('dispatch:d1')
+    await page.setViewportSize({width:320,height:900})
+    await photo('detail-320')
+    assert.ok(await el('#detail').evaluate(n=>n.scrollWidth<=n.clientWidth))
+    for(const language of Object.keys(languages)){
+      await page.evaluate(async language=>{board.language=language;await pulse.refresh()},language)
+      assert.equal(await el('#rtToggle').textContent(),words[language].rtDetails)
+      const valid=await page.evaluate(()=>{
+        const target=matchMedia('(pointer: coarse)').matches?44:32
+        return document.documentElement.scrollWidth<=innerWidth &&
+          [...document.querySelectorAll('#detail,.rt,.rtTree')].every(n=>n.scrollWidth<=n.clientWidth) &&
+          [...document.querySelectorAll('.rt .rtControl,.rt a[href],.rt select')].filter(n=>n.offsetHeight)
+            .every(n=>n.offsetHeight>=target && n.offsetWidth>=target)
+      })
+      assert.ok(valid,surface+' '+language+' runtime layout')
+    }
+    await page.evaluate(async()=>{board.language='en';await pulse.refresh()})
+    await page.keyboard.press('Escape')
+    assert.equal(await el(trigger+':focus').count(),1)
+    await page.setViewportSize({width:160,height:370})
+    await el(trigger).click()
+    const reflow=await page.evaluate(()=>{
+      const dialog=document.querySelector('#detail')
+      return {
+        page:document.documentElement.scrollWidth-innerWidth,
+        dialog:dialog.scrollWidth-dialog.clientWidth,
+        clearance:Math.round(document.querySelector('#rtTaskDetails .detailSection').getBoundingClientRect().top-
+          dialog.querySelector('.detailTop').getBoundingClientRect().bottom)
+      }
+    })
+    assert.deepEqual(reflow,{page:0,dialog:0,clearance:8})
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({width:320,height:900})
+    await el('[data-view=items]').click()
+    await el('#list .task').click()
+    await el('#list [data-rt-task]').click()
+    assert.equal(await el('.rtInline a').count(),7)
+    await noLeaks()
+    await el('[data-view=workers]').click()
+    await el('#rtToggle').click()
+    for(const width of [1440,900,600,320]){
+      await page.setViewportSize({width,height:900})
+      for(const forced of [false,true]){
+        await page.emulateMedia({forcedColors:forced?'active':'none',reducedMotion:forced?'reduce':'no-preference'})
+        for(const theme of themes){
+          const overflow=await page.evaluate(async theme=>{
+            board.theme=theme
+            await pulse.refresh()
+            await new Promise(requestAnimationFrame)
+            if(document.documentElement.dataset.theme!==theme)throw Error('theme')
+            return Math.max(document.documentElement.scrollWidth-innerWidth,...Array.from(
+              document.querySelectorAll('#feedHeading,#rtStrip,#rtDetails,.rtWorker,#list article'),
+              n=>n.scrollWidth-n.clientWidth))
+          },theme)
+          assert.ok(overflow<=0,[surface,width,theme,forced,overflow].join(' '))
+          if(width===1440 && !forced)await checkReadingContrast(page,theme)
+          if(theme==='classic' && (!forced || width===320)){
+            await el('#feed').evaluate(n=>n.scrollIntoView({block:'start'}))
+            await photo(width+(forced?'-forced':''))
+          }
+        }
+      }
+    }
+    await page.emulateMedia({forcedColors:'none',reducedMotion:'reduce'})
+    for(const [pct,band,expected] of [[0,'empty','■ G 0% 3/18 Empty'],[.1,'critical','◆ G <1% 3/18 Critical'],
+      [14.9,'critical','◆ G 14.9% 3/18 Critical'],[15,'low','△ G 15% 3/18 Low'],[39.9,'low','△ G 39.9% 3/18 Low'],
+      [40,'ok','● G 40% 3/18 OK'],[null,'unknown','? G — 3/18 Unknown'],[39.99,'ok','? G — 3/18 Unknown']]){
+      await page.evaluate(async ([remainingPct,band])=>{
+        Object.assign(board.quotas.pools.G,{remainingPct,band})
+        await pulse.refresh()
+      },[pct,band])
+      assert.equal(await el('#rtPools .rtPill').first().textContent(),expected)
+    }
+    await page.evaluate(async()=>{
+      board.hosts[0].locks=[]
+      board.hosts[0].memory.freeMb=900
+      board.hosts[1].status='degraded'
+      board.quotas.creditFlags.useG1Credits=false
+      board.quotas.reclaimableCount=0
+      Object.assign(board.tasks.find(j=>j.dispatchId==='d2'),{outcome:'succeeded',liveness:'unverifiable',terminalState:'released'})
+      await pulse.refresh()
+    })
+    assert.match(await text('#rtLocal'),/900\/16384 MiB.*○ 0 locks/)
+    assert.match(await text('#rtPeer'),/△ Degraded/)
+    assert.match(await text('#rtTotals'),/0 reclaimable.*Credits off/s)
+    assert.match(await text(live),/Unverifiable.*Succeeded/s)
+    assert.doesNotMatch(await text(live),/Released/)
+    await page.evaluate(async()=>{
+      board.hosts[0].locks=[{state:'unknown'}]
+      board.hosts[1].status='unknown'
+      board.quotas.creditFlags.useAiCredits=null
+      board.tasks.find(j=>j.dispatchId==='d2').outcome='stopped'
+      await pulse.refresh()
+    })
+    assert.match(await text('#rtLocal'),/\? — locks/)
+    assert.match(await text('#rtPeer'),/sjk-MagicX \? Unknown/)
+    assert.ok(await el('#warning').isHidden())
+    assert.match(await text('#rtTotals'),/Credits unknown/)
+    assert.match(await text(live),/Stopped/)
+    await page.evaluate(async()=>{
+      Object.assign(board.tasks.find(j=>j.dispatchId==='d2'),{liveness:'live',outcome:'in_progress',terminalState:'active'})
+      await pulse.refresh()
+      board.error='offline'
+      await pulse.refresh()
+    })
+    assert.match(await text('#rtStrip'),/Last known/)
+    assert.doesNotMatch(await text('#rtStrip'),/● Online/)
+    assert.doesNotMatch(await text(live),/Working|Live|In progress|Active/)
+    await page.evaluate(async()=>{board.error=null;board.quotas=null;board.hosts=null;await pulse.refresh()})
+    assert.match(await text('#rtTotals'),/Active —\/—/)
+    assert.deepEqual(errors,[])
+    console.log('OK runtime',surface,'quotas, hosts, worker diagnostics, safe links, focus, 8 themes × 4 widths × normal/forced reduced')
+  }finally{await page.close()}
 }
 
 async function verifyHitTargets(browser,surface,hasTouch){
@@ -1227,6 +1444,7 @@ try {
  if(!record){
    await mkdir(evidence,{recursive:true})
    for(const surface of ['index','board']){
+     await verifyRuntime(browser,surface)
      await verifyStates(browser,surface)
      await verifyItem(browser,surface)
      await verifyStageCRegressions(browser,surface)

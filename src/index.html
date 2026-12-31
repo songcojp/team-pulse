@@ -933,6 +933,123 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
   #commandGrid .ccLine{grid-template-columns:minmax(0,1fr)}
   #commandCenter button{min-height:38px}
 }
+/* Runtime states use feed width for collapse and the dialog's own scroll area. */
+.rt{
+  --rt-edge:var(--sub);--rt-focus:var(--mint);--rt-gap:6px;
+  color:var(--text);font-size:12px;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere
+}
+.rt,.rt *{min-inline-size:0;max-inline-size:100%}
+.rt .rtPill{
+  display:inline-block;border:1px solid currentColor;background:var(--field);min-height:22px;
+  padding:2px 6px;border-radius:6px;font-variant-numeric:tabular-nums;line-height:16px
+}
+.rt .rtControl{
+  border:1px solid var(--rt-edge);color:var(--mint);background:var(--field);
+  min-width:32px;min-height:32px;padding:3px 8px;border-radius:6px;white-space:normal
+}
+.rt .rtControl:hover:not(:disabled),.rt .rtControl[aria-expanded=true]{color:var(--mint);border-color:currentColor}
+.rt :focus-visible,.rt:focus-visible{outline:2px solid var(--rt-focus);outline-offset:2px}
+.rt#rtStrip,.rt :where(#rtPools,#rtTotals,#rtHosts,#rtPeer,.rtLine,.rtBadges,.rtTree),.rt.rtWorker{
+  display:flex;align-items:center;flex-wrap:wrap;gap:var(--rt-gap)
+}
+.rt#rtStrip{gap:8px 14px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.rt #rtStale{flex-basis:100%;color:var(--waiting)}
+.rt #rtHosts{flex:1 1 auto;column-gap:12px;color:var(--sub)}
+.rt #rtToggle{margin-inline-start:auto}
+.rt #rtPeer:empty,.rt .rtShort,.rt .rtLine [role=status]:empty{display:none}
+.rt#rtDetails{padding:12px;background:var(--tile);border-bottom:1px solid var(--line)}
+.rt .rtColumns{display:grid;gap:8px}
+.rt .rtLine{padding-block:4px;justify-content:space-between}
+.rt .rtLink{justify-content:flex-start}
+.rt .rtUnit{display:inline-block}
+.rt .rtLink>span:first-of-type{flex:1 1 120px}
+.rt .rtLink [role=status]{flex-basis:100%;color:var(--sub)}
+.rt .rtValue{user-select:text}
+.rt a[href]{
+  display:inline-flex;align-items:center;box-sizing:border-box;min-height:32px;min-width:32px;
+  padding:4px 6px;overflow-wrap:anywhere;max-inline-size:100%;color:var(--mint);text-underline-offset:2px
+}
+.rt h3{margin-bottom:6px}
+.rt dl{display:grid;grid-template-columns:112px minmax(0,1fr);gap:5px 10px;margin:6px 0}
+.rt dt,.rt p{color:var(--sub)}
+.rt dd{margin:0}
+.rt select{
+  border:1px solid var(--rt-edge);background:var(--field);color:var(--text);min-height:32px;box-sizing:border-box
+}
+.rt #rtTask{width:100%;margin-bottom:6px}
+.rt.meta{color:var(--sub)}
+.rt.meta time,.rt.meta .state{flex:none}
+.rt.rtWorker{background:var(--card,var(--tile));padding:5px 3px;border-radius:6px}
+.rt .rtTree{flex:1 1 190px;flex-wrap:nowrap;color:var(--sub)}
+.rt .rtTree .cut{flex:0 1 auto;min-inline-size:min(18%,9ch)}
+.rt .rtTree span:not(.cut){flex:none}
+.rt.rtInline{flex-basis:100%;background:var(--card,var(--tile))}
+.rt.rtAction{display:inline-block}
+@container(min-width:800px){
+  .rt#rtDetails .rtColumns{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}
+}
+@container(width < 1200px){
+  .rt #rtHosts,.rt .rtTree{flex-basis:100%}
+}
+@container(max-width:639px){
+  .rt{--rt-gap:4px}
+  .rt#rtStrip,.rt#rtDetails{padding-inline:6px;gap:4px}
+  .rt #rtPools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;align-items:stretch}
+  .rt #rtPools .rtPill{align-content:center;text-align:center}
+  .rt .rtLong{display:none}
+  .rt .rtShort{display:inline}
+}
+@container(max-width:480px){
+  .rt #rtPools{grid-template-columns:repeat(2,minmax(0,1fr))}
+  article .rt.meta{flex-wrap:wrap;row-gap:2px}
+  article .rt.meta .cut{flex-basis:40%}
+  .rt.meta time{margin-inline-start:auto}
+  .rt :is(#rtLocal,#rtPeer,#rtPeer>span){flex-basis:100%}
+  .rt dl{grid-template-columns:minmax(0,1fr);gap:1px}
+  .rt dd{margin-bottom:5px}
+}
+@media(max-width:480px){
+  article .rt.meta{flex-wrap:wrap;row-gap:2px}
+  article .rt.meta .cut{flex-basis:40%}
+  .rt.meta time{margin-inline-start:auto}
+  .rt dl{grid-template-columns:minmax(0,1fr);gap:1px}
+  .rt dd{margin-bottom:5px}
+  .rt .rtLink>span:first-of-type{flex-basis:calc(100% - 24px)}
+  .rt .rtLink .rtPill{margin-inline-start:20px}
+}
+@media(max-width:340px){
+  #detail{width:calc(100% - 12px);border-radius:10px}
+  .detailTop,#binding,.detailSection{padding:8px}
+  .detailTop,#detail article .meta{
+    flex-wrap:wrap;gap:4px;white-space:normal;min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere
+  }
+  #detail article .meta>*{min-inline-size:0;max-inline-size:100%;white-space:normal}
+  #detail article .meta .cut{flex-basis:100%}
+  #profileMeta{gap:2px 6px}
+}
+@media(max-width:240px){
+  #list article .meta,.rt .rtTree{flex-wrap:wrap}
+  #chart{grid-template-columns:minmax(0,1fr)}
+  #chart .title,#graphBar{padding-inline:4px}
+  .chartName{max-inline-size:100%}
+  #graphTitle{white-space:normal}
+  #detailBadge{display:none}
+  #closeDetail{position:absolute;top:6px;right:6px}
+  #detailName{padding-inline-end:40px;min-height:36px;font-size:14px}
+  #detail .actionRow{grid-template-columns:minmax(0,1fr)}
+  #detail .detailSection>.row h3{flex-basis:100%}
+}
+@media(pointer:coarse){
+  .rt .rtControl,.rt select,.rt a[href]{min-width:44px;min-height:44px}
+}
+@media(forced-colors:active){
+  .rt{--rt-edge:ButtonText;--rt-focus:Highlight}
+  .rt .rtPill{border-color:CanvasText}
+  .rt .rtControl{color:ButtonText;background:ButtonFace}
+}
+@media(prefers-reduced-motion:reduce){
+  .rt,.rt *{transition:none;animation:none}
+}
 </style>
 </head>
 <body>
@@ -1199,6 +1316,8 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         <div class="row"><h3 id="activeTitle" class="flex"></h3><button class="link" id="botChats" data-i18n="viewChats"></button></div>
         <div id="activeTasks"></div>
       </section>
+      <div id="rtTaskDetails"></div>
+      <section class="detailSection rt" id="rtModalHosts"></section>
       <section class="detailSection">
         <div class="row">
           <h3 class="flex" data-i18n="history"></h3>
@@ -1236,6 +1355,18 @@ article,.member{border-bottom:1px solid var(--rule,#222d3d);padding:10px 1px;min
         </div>
       </div>
     </div>
+    <div id="rtStrip" class="rt" role="group" aria-labelledby="rtLabel">
+      <span class="sr" id="rtLabel" data-i18n="rtHostsTitle"></span>
+      <span id="rtStale" hidden></span>
+      <div id="rtPools"></div>
+      <div id="rtTotals"></div>
+      <div id="rtHosts">
+        <span id="rtLocal"></span>
+        <span id="rtPeer"></span>
+        <button class="rtControl" id="rtToggle" data-i18n="rtDetails" aria-expanded="false" aria-controls="rtDetails"></button>
+      </div>
+    </div>
+    <section id="rtDetails" class="rt" tabindex="-1" hidden></section>
     <nav data-label="views">
       <button data-view="tasks" aria-pressed="true"></button>
       <button data-view="items" aria-pressed="false"></button>
